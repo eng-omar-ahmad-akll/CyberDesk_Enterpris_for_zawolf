@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # CyberDesk Enterprise 🛡️
 > Enterprise IT Helpdesk & Security Operations Ticketing Gateway with Supabase (PostgreSQL) and OWASP Top 10 Hardened Architecture.
 
@@ -208,3 +209,6 @@ To connect a live Supabase PostgreSQL database:
 - **Multi-File Attachment Engine**: Validates file count (max 3), file size (max 5MB), and file extensions before staging.
 - **Interactive XSS Defense Lab**: Click the "XSS Defense Lab" button in the top navigation to test arbitrary script injection payloads against the heuristic engine.
 
+=======
+# CyberDesk_Enterpris_for_zawolf
+>>>>>>> b41948de6390b603d249ebc02b576cf0b5104922

@@ -1,28 +1,22 @@
 // =============================================================================
 // CyberDesk Enterprise - Supabase Database Client & Repository Provider
-// Optimized for Vercel Serverless Functions & Standalone Node.js v20/v22+
+// Enterprise Multi-Department & 4-Tier RBAC Integration (Vercel & Node v20/v22+)
 // =============================================================================
 
-// Polyfill global WebSocket for environments where globalThis.WebSocket is not defined
 if (typeof globalThis.WebSocket === 'undefined') {
   try {
     globalThis.WebSocket = require('ws');
-  } catch (_) {
-    // Optional fallback
-  }
+  } catch (_) {}
 }
 
 const { createClient } = require('@supabase/supabase-js');
 const mockStore = require('../services/mockStore');
+const { ROLES } = require('../data/users');
 
 let isSupabaseConfigured = false;
 let supabase = null;
 let schemaMode = 'detecting'; // 'canonical' (asset_tag, created_by) or 'legacy' (asset, submitted_by)
 
-/**
- * Cleanly reads and formats environment variables, initializing Supabase client
- * Supports both static initialization and serverless dynamic re-hydration
- */
 function initSupabaseClient() {
   if (supabase) return supabase;
 
@@ -44,25 +38,19 @@ function initSupabaseClient() {
   if (!isPlaceholder) {
     try {
       const clientOptions = {
-        auth: {
-          autoRefreshToken: false,
-          persistSession: false
-        }
+        auth: { autoRefreshToken: false, persistSession: false }
       };
 
       if (typeof globalThis.WebSocket !== 'undefined') {
-        clientOptions.realtime = {
-          transport: globalThis.WebSocket
-        };
+        clientOptions.realtime = { transport: globalThis.WebSocket };
       }
 
       supabase = createClient(rawUrl, supabaseKey, clientOptions);
       isSupabaseConfigured = true;
 
-      console.log(`[DATABASE] Live Supabase PostgreSQL client connected to: ${rawUrl}`);
+      console.log(`[DATABASE] Enterprise Supabase PostgreSQL connected to: ${rawUrl}`);
       console.log(`[DATABASE] Runtime: Node.js ${process.version} (Native WebSocket: ${typeof WebSocket !== 'undefined'})`);
 
-      // Detect table schema columns
       detectSchema();
       return supabase;
     } catch (err) {
@@ -76,11 +64,10 @@ function initSupabaseClient() {
   }
 }
 
-// Initial bootstrap attempt
 initSupabaseClient();
 if (!isSupabaseConfigured) {
-  console.log('[DATABASE] Notice: Live Supabase credentials missing or set to placeholder in process.env.');
-  console.log('[DATABASE] CyberDesk running in Secure In-Memory Mode with full RLS emulation.');
+  console.log('[DATABASE] Notice: Live Supabase credentials missing or placeholder.');
+  console.log('[DATABASE] CyberDesk running in Enterprise In-Memory Mode with full Departmental RLS emulation.');
 }
 
 async function detectSchema() {
@@ -98,9 +85,6 @@ async function detectSchema() {
   }
 }
 
-/**
- * Normalizes ticket database rows into standardized CyberDesk data model
- */
 function normalizeTicket(row) {
   if (!row) return null;
   return {
@@ -112,7 +96,7 @@ function normalizeTicket(row) {
     priority: (row.priority || 'medium').toLowerCase(),
     status: (row.status || 'open').toLowerCase(),
     asset_tag: row.asset_tag || row.asset || 'UNSPECIFIED',
-    department: row.department || 'IT Operations',
+    department: row.department || 'Operations',
     created_by: row.created_by || row.submitted_by || 'system',
     assigned_to: row.assigned_to || 'Unassigned',
     attachments: Array.isArray(row.attachments) ? row.attachments : [],
@@ -122,25 +106,19 @@ function normalizeTicket(row) {
   };
 }
 
-/**
- * Normalizes note database rows
- */
 function normalizeNote(row) {
   if (!row) return null;
   return {
     id: row.id,
     ticket_id: row.ticket_id,
     author_email: row.author_email || row.author || 'system@cyberdesk.internal',
-    author_role: row.author_role || 'it_agent',
+    author_role: row.author_role || 'it_support',
     is_internal: row.is_internal !== undefined ? Boolean(row.is_internal) : false,
     content: row.content || row.text || '',
     created_at: row.created_at || new Date().toISOString()
   };
 }
 
-/**
- * Normalizes audit log rows
- */
 function normalizeAuditLog(row) {
   if (!row) return null;
   let parsedDetails = {};
@@ -165,7 +143,6 @@ function normalizeAuditLog(row) {
   };
 }
 
-// Unified Data Repository Provider
 const db = {
   isLive: () => {
     initSupabaseClient();
@@ -174,12 +151,12 @@ const db = {
   client: () => initSupabaseClient(),
 
   // ---------------------------------------------------------------------------
-  // Tickets Operations
+  // Tickets Operations (Multi-Department & 4-Tier RBAC)
   // ---------------------------------------------------------------------------
-  async getTickets({ role, email, status, priority, category, search }) {
+  async getTickets({ role, email, department, status, priority, category, search }) {
     const client = initSupabaseClient();
     if (!client) {
-      return mockStore.getTickets({ role, email, status, priority, category, search });
+      return mockStore.getTickets({ role, email, department, status, priority, category, search });
     }
 
     try {
@@ -187,13 +164,19 @@ const db = {
 
       let query = client.from('tickets').select('*');
 
-      // Enforce RLS at application boundary when using Service Role Key
-      if (role === 'employee') {
+      // Granular RBAC scoping
+      if (role === ROLES.EMPLOYEE) {
         if (schemaMode === 'legacy') {
           query = query.eq('submitted_by', email);
         } else {
           query = query.eq('created_by', email);
         }
+      } else if (role === ROLES.TEAM_LEAD) {
+        // Team Lead sees all tickets within their department
+        query = query.ilike('department', department || '');
+      } else if (department && department !== 'all') {
+        // Global IT Support or SecAdmin filtering by department
+        query = query.ilike('department', department);
       }
 
       if (status && status !== 'all') {
@@ -217,14 +200,14 @@ const db = {
       return (data || []).map(normalizeTicket);
     } catch (err) {
       console.warn(`[SUPABASE QUERY NOTICE] ${err.message}. Gracefully falling back to in-memory store.`);
-      return mockStore.getTickets({ role, email, status, priority, category, search });
+      return mockStore.getTickets({ role, email, department, status, priority, category, search });
     }
   },
 
-  async getTicketById(id, role, email) {
+  async getTicketById(id, role, email, department) {
     const client = initSupabaseClient();
     if (!client) {
-      return mockStore.getTicketById(id, role, email);
+      return mockStore.getTicketById(id, role, email, department);
     }
 
     try {
@@ -249,16 +232,22 @@ const db = {
 
       const ticket = normalizeTicket(data);
 
-      // RLS Check for Employee role
-      if (role === 'employee' && ticket.created_by.toLowerCase() !== email.toLowerCase()) {
+      // Departmental & Employee RLS check
+      if (role === ROLES.EMPLOYEE && ticket.created_by.toLowerCase() !== email.toLowerCase()) {
         const rlsError = new Error('RLS Violation: Unauthorized access to ticket record');
         rlsError.status = 403;
         throw rlsError;
       }
 
+      if (role === ROLES.TEAM_LEAD && (ticket.department || '').toLowerCase() !== (department || '').toLowerCase()) {
+        const deptError = new Error('Department Isolation: Supervisors cannot inspect records outside their department');
+        deptError.status = 403;
+        throw deptError;
+      }
+
       // Fetch related technician notes
       let notesQuery = client.from('ticket_notes').select('*').eq('ticket_id', ticket.id);
-      if (role === 'employee' && schemaMode === 'canonical') {
+      if (role === ROLES.EMPLOYEE && schemaMode === 'canonical') {
         notesQuery = notesQuery.or('is_internal.eq.false,is_internal.is.null');
       }
       notesQuery = notesQuery.order('created_at', { ascending: true });
@@ -269,29 +258,30 @@ const db = {
       return ticket;
     } catch (err) {
       if (err.status === 403) throw err;
-      return mockStore.getTicketById(id, role, email);
+      return mockStore.getTicketById(id, role, email, department);
     }
   },
 
-  async createTicket(ticketData, role, email) {
+  async createTicket(ticketData, role, email, department) {
     const client = initSupabaseClient();
     if (!client) {
-      return mockStore.createTicket(ticketData, role, email);
+      return mockStore.createTicket(ticketData, role, email, department);
     }
 
     try {
       if (schemaMode === 'detecting') await detectSchema();
 
-      // Generate standard ticket reference number
       const { count } = await client.from('tickets').select('id', { count: 'exact', head: true });
       const nextNum = 1000 + (count || 0) + 1;
       const ticketNumber = `CYB-${nextNum}`;
+
+      const targetDept = ticketData.department || department || 'Operations';
 
       let payload;
       if (schemaMode === 'legacy') {
         payload = {
           ticket_id: ticketNumber,
-          department: ticketData.department || 'IT Operations',
+          department: targetDept,
           asset: ticketData.asset_tag,
           category: ticketData.category,
           priority: ticketData.priority || 'medium',
@@ -310,6 +300,7 @@ const db = {
           priority: ticketData.priority || 'medium',
           status: 'open',
           asset_tag: ticketData.asset_tag,
+          department: targetDept,
           created_by: email,
           assigned_to: ticketData.assigned_to || 'Unassigned',
           attachments: ticketData.attachments || []
@@ -321,26 +312,25 @@ const db = {
       return normalizeTicket(data);
     } catch (err) {
       console.warn(`[SUPABASE WRITE NOTICE] ${err.message}. Using high-fidelity store fallback.`);
-      return mockStore.createTicket(ticketData, role, email);
+      return mockStore.createTicket(ticketData, role, email, department);
     }
   },
 
-  async updateTicketStatus(id, newStatus, role, email) {
-    if (role === 'employee') {
-      const err = new Error('Access Denied: Employees lack authorization to modify ticket states');
+  async updateTicketStatus(id, newStatus, role, email, department) {
+    if (role === ROLES.EMPLOYEE) {
+      const err = new Error('Access Denied: Standard employees lack authorization to transition ticket lifecycle states');
       err.status = 403;
       throw err;
     }
 
     const client = initSupabaseClient();
     if (!client) {
-      return mockStore.updateTicketStatus(id, newStatus, role, email);
+      return mockStore.updateTicketStatus(id, newStatus, role, email, department);
     }
 
     try {
       if (schemaMode === 'detecting') await detectSchema();
 
-      // Find ticket first
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
       let query = client.from('tickets').select('*');
       if (isUUID) {
@@ -355,7 +345,14 @@ const db = {
 
       const { data: existing, error: fetchErr } = await query.single();
       if (fetchErr || !existing) {
-        return mockStore.updateTicketStatus(id, newStatus, role, email);
+        return mockStore.updateTicketStatus(id, newStatus, role, email, department);
+      }
+
+      // Team Lead can only update status within their own department
+      if (role === ROLES.TEAM_LEAD && (existing.department || '').toLowerCase() !== (department || '').toLowerCase()) {
+        const err = new Error('Department Isolation: Team Leaders cannot modify tickets from other departments');
+        err.status = 403;
+        throw err;
       }
 
       const oldStatus = existing.status;
@@ -369,15 +366,15 @@ const db = {
       if (updateErr) throw updateErr;
       return { ticket: normalizeTicket(updated), oldStatus };
     } catch (err) {
-      if (err.status === 404) throw err;
-      return mockStore.updateTicketStatus(id, newStatus, role, email);
+      if (err.status === 403 || err.status === 404) throw err;
+      return mockStore.updateTicketStatus(id, newStatus, role, email, department);
     }
   },
 
-  async addNote(ticketId, { content, is_internal }, role, email) {
+  async addNote(ticketId, { content, is_internal }, role, email, department) {
     const client = initSupabaseClient();
     if (!client) {
-      return mockStore.addNote(ticketId, { content, is_internal }, role, email);
+      return mockStore.addNote(ticketId, { content, is_internal }, role, email, department);
     }
 
     try {
@@ -397,17 +394,25 @@ const db = {
 
       const { data: ticket, error: fetchErr } = await query.single();
       if (fetchErr || !ticket) {
-        return mockStore.addNote(ticketId, { content, is_internal }, role, email);
+        return mockStore.addNote(ticketId, { content, is_internal }, role, email, department);
       }
 
       const ticketOwner = ticket.created_by || ticket.submitted_by;
-      if (role === 'employee') {
+      const ticketDept = (ticket.department || '').toLowerCase();
+
+      if (role === ROLES.EMPLOYEE) {
         if (ticketOwner && ticketOwner.toLowerCase() !== email.toLowerCase()) {
           const rlsErr = new Error('RLS Violation: Cannot comment on tickets owned by other personnel');
           rlsErr.status = 403;
           throw rlsErr;
         }
         is_internal = false;
+      } else if (role === ROLES.TEAM_LEAD) {
+        if (ticketDept !== (department || '').toLowerCase()) {
+          const rlsErr = new Error('Department Isolation: Cannot comment on tickets from other departments');
+          rlsErr.status = 403;
+          throw rlsErr;
+        }
       }
 
       let notePayload;
@@ -432,7 +437,7 @@ const db = {
       return normalizeNote(data);
     } catch (err) {
       if (err.status === 403 || err.status === 404) throw err;
-      return mockStore.addNote(ticketId, { content, is_internal }, role, email);
+      return mockStore.addNote(ticketId, { content, is_internal }, role, email, department);
     }
   },
 
@@ -440,7 +445,7 @@ const db = {
   // SIEM Audit Trail Operations
   // ---------------------------------------------------------------------------
   async getAuditLogs({ role, action, search, limit = 100 }) {
-    if (role !== 'sec_admin') {
+    if (role !== ROLES.SEC_ADMIN) {
       const err = new Error('Access Denied: SIEM audit logs restricted to SecAdmin role');
       err.status = 403;
       throw err;

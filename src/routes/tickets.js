@@ -1,11 +1,13 @@
 // =============================================================================
 // CyberDesk Enterprise - Tickets REST API Controller & Routes
+// Multi-Department & 4-Tier RBAC Scoped (Employee, Team Lead, IT Support, SecAdmin)
 // =============================================================================
 
 const express = require('express');
 const router = express.Router();
 const db = require('../config/supabase');
 const { requireRole } = require('../middleware/auth');
+const { ROLES } = require('../data/users');
 const {
   ticketSubmissionLimiter,
   validateTicketPayload,
@@ -14,17 +16,20 @@ const {
 
 /**
  * GET /api/tickets
- * Query Params: status, priority, category, search
- * Access: Authenticated users (RLS scopes Employees to only tickets they created)
+ * Scoped by RBAC:
+ * - Employee: Only tickets created by their identity
+ * - Team Lead: All tickets within their managed department
+ * - IT Support & SecAdmin: Global visibility across all departments
  */
 router.get('/', async (req, res, next) => {
   try {
-    const { status, priority, category, search } = req.query;
-    const { role, email } = req.user;
+    const { status, priority, category, search, department } = req.query;
+    const { role, email, department: userDept } = req.user;
 
     const tickets = await db.getTickets({
       role,
       email,
+      department: department || userDept,
       status,
       priority,
       category,
@@ -34,6 +39,10 @@ router.get('/', async (req, res, next) => {
     res.json({
       success: true,
       count: tickets.length,
+      scope: {
+        role,
+        department: userDept
+      },
       data: tickets
     });
   } catch (err) {
@@ -43,14 +52,14 @@ router.get('/', async (req, res, next) => {
 
 /**
  * GET /api/tickets/:id
- * Retrieve a single ticket and its associated notes
+ * Retrieve single ticket details with scoped note permissions
  */
 router.get('/:id', async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { role, email } = req.user;
+    const { role, email, department: userDept } = req.user;
 
-    const ticket = await db.getTicketById(id, role, email);
+    const ticket = await db.getTicketById(id, role, email, userDept);
     if (!ticket) {
       return res.status(404).json({
         success: false,
@@ -70,7 +79,7 @@ router.get('/:id', async (req, res, next) => {
 
 /**
  * POST /api/tickets
- * Create a new ticket with strict asset tag regex validation and SIEM logging
+ * Creates a ticket within user's department with strict regex asset tag validation
  */
 router.post(
   '/',
@@ -78,8 +87,13 @@ router.post(
   validateTicketPayload,
   async (req, res, next) => {
     try {
-      const { role, email, ip, userAgent } = req.user;
-      const { title, description, category, priority, asset_tag, department, attachments, assigned_to } = req.body;
+      const { role, email, department: userDept, ip, userAgent } = req.user;
+      const { title, description, category, priority, asset_tag, department: customDept, attachments, assigned_to } = req.body;
+
+      // Global staff can assign arbitrary departments; employees & leads assign to their department
+      const targetDepartment = ([ROLES.IT_SUPPORT, ROLES.SEC_ADMIN].includes(role) && customDept)
+        ? customDept
+        : (customDept || userDept || 'Operations');
 
       const newTicket = await db.createTicket(
         {
@@ -88,12 +102,13 @@ router.post(
           category,
           priority: priority || 'medium',
           asset_tag,
-          department: department || 'IT Operations',
+          department: targetDepartment,
           attachments: attachments || [],
           assigned_to
         },
         role,
-        email
+        email,
+        targetDepartment
       );
 
       // Record SIEM Audit Log
@@ -107,6 +122,7 @@ router.post(
         user_agent: userAgent,
         details: {
           title: newTicket.title,
+          department: newTicket.department,
           category: newTicket.category,
           priority: newTicket.priority,
           asset_tag: newTicket.asset_tag,
@@ -116,7 +132,7 @@ router.post(
 
       res.status(201).json({
         success: true,
-        message: 'Ticket successfully created and registered in triage queue.',
+        message: `Ticket ${newTicket.ticket_number} created and dispatched to ${newTicket.department} queue.`,
         data: newTicket
       });
     } catch (err) {
@@ -127,20 +143,22 @@ router.post(
 
 /**
  * PATCH /api/tickets/:id/status
- * Transition ticket status (Open -> In Progress -> Waiting -> Resolved -> Closed)
- * Restricted to: IT Agent and SecAdmin
+ * State transition:
+ * - Team Lead: Authorized for tickets in their department
+ * - IT Support & SecAdmin: Globally authorized
+ * - Employee: Strictly 403 Forbidden
  */
 router.patch(
   '/:id/status',
-  requireRole('it_agent', 'sec_admin'),
+  requireRole(ROLES.TEAM_LEAD, ROLES.IT_SUPPORT, ROLES.SEC_ADMIN),
   validateStatusPayload,
   async (req, res, next) => {
     try {
       const { id } = req.params;
       const { status } = req.body;
-      const { role, email, ip, userAgent } = req.user;
+      const { role, email, department: userDept, ip, userAgent } = req.user;
 
-      const { ticket, oldStatus } = await db.updateTicketStatus(id, status, role, email);
+      const { ticket, oldStatus } = await db.updateTicketStatus(id, status, role, email, userDept);
 
       // Record SIEM State Transition Event
       await db.addAuditLog({
@@ -154,13 +172,14 @@ router.patch(
         details: {
           previous_status: oldStatus,
           new_status: status,
+          department: ticket.department,
           asset_tag: ticket.asset_tag
         }
       });
 
       res.json({
         success: true,
-        message: `Ticket status successfully updated to ${status}.`,
+        message: `Ticket status successfully updated from '${oldStatus}' to '${status}'.`,
         data: ticket
       });
     } catch (err) {
@@ -171,13 +190,13 @@ router.patch(
 
 /**
  * POST /api/tickets/:id/notes
- * Add internal or public triage note to a ticket
+ * Post technician / supervisory / customer note
  */
 router.post('/:id/notes', async (req, res, next) => {
   try {
     const { id } = req.params;
     const { content, is_internal } = req.body;
-    const { role, email, ip, userAgent } = req.user;
+    const { role, email, department: userDept, ip, userAgent } = req.user;
 
     if (!content || typeof content !== 'string' || content.trim().length === 0) {
       return res.status(400).json({
@@ -191,13 +210,14 @@ router.post('/:id/notes', async (req, res, next) => {
       id,
       {
         content: content.trim(),
-        is_internal: Boolean(is_internal)
+        is_internal: [ROLES.IT_SUPPORT, ROLES.SEC_ADMIN].includes(role) ? Boolean(is_internal) : false
       },
       role,
-      email
+      email,
+      userDept
     );
 
-    // Record Audit Log
+    // Record SIEM Log
     await db.addAuditLog({
       action: 'NOTE_ADDED',
       resource_type: 'note',

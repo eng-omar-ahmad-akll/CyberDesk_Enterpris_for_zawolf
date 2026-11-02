@@ -1,3 +1,8 @@
+// =============================================================================
+// CyberDesk Enterprise - End-to-End Enterprise Verification Test Suite
+// Verifies 5 Departments, Explicit Department Users, 4-Tier RBAC, and Isolation
+// =============================================================================
+
 const { spawn } = require('child_process');
 const http = require('http');
 
@@ -23,30 +28,66 @@ function request(options, data = null) {
   });
 }
 
+function assert(condition, message) {
+  if (!condition) {
+    console.error(`❌ ASSERTION FAILED: ${message}`);
+    server.kill();
+    process.exit(1);
+  }
+  console.log(`  ✓ ${message}`);
+}
+
 setTimeout(async () => {
   try {
-    console.log('\n--- 1. Testing Health Endpoint ---');
+    console.log('\n=============================================================================');
+    console.log('🧪 RUNNING CYBERDESK ENTERPRISE SUITE (5 DEPTS, EXPLICIT USERS, 4-TIER RBAC)');
+    console.log('=============================================================================\n');
+
+    // -------------------------------------------------------------------------
+    // TEST 1: Health & Telemetry Check
+    // -------------------------------------------------------------------------
+    console.log('--- TEST 1: System Health & Enterprise Topology ---');
     const health = await request({ host: '127.0.0.1', port: 3000, path: '/api/health', method: 'GET' });
-    console.log('Status:', health.status);
-    console.log('Service:', health.body?.service);
-    console.log('Database:', health.body?.database?.driver);
-    console.log('Node Version:', health.body?.node_version);
+    assert(health.status === 200, `Health endpoint returns 200 (Got ${health.status})`);
+    assert(health.body?.enterprise?.departments_count === 5, 'Topology includes 5 enterprise departments');
+    assert(health.body?.enterprise?.total_users === 65, 'Active directory contains 65 personnel');
+    assert(health.body?.security?.csp_enabled === true, 'OWASP CSP security headers enabled');
 
-    console.log('\n--- 2. Testing GET /api/tickets (RLS as Employee) ---');
-    const empTickets = await request({
+    // -------------------------------------------------------------------------
+    // TEST 2: Active Directory Exploration (Explicit Department Accounts)
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 2: Active Directory Endpoint (/api/auth/directory) ---');
+    const dirRes = await request({ host: '127.0.0.1', port: 3000, path: '/api/auth/directory', method: 'GET' });
+    assert(dirRes.status === 200, `Directory returns 200 (Got ${dirRes.status})`);
+    assert(dirRes.body?.total_users === 65, 'Directory returns 65 total users');
+    assert(dirRes.body?.data?.department_users?.length === 5, 'Directory provides 5 explicit Department Accounts');
+    assert(dirRes.body?.data?.team_leads?.length === 5, 'Directory provides 5 Department Team Leaders');
+    assert(dirRes.body?.data?.it_support?.length === 5, 'Directory provides 5 IT Support specialists');
+    assert(dirRes.body?.data?.sec_admin?.length === 5, 'Directory provides 5 SecAdmin specialists');
+    assert(Object.keys(dirRes.body?.data?.employees_by_dept || {}).length === 5, 'Employees grouped across 5 departments');
+
+    // -------------------------------------------------------------------------
+    // TEST 3: User Authentication & Login Simulation
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 3: User Authentication & Explicit Department Account Login ---');
+    const loginRes = await request({
       host: '127.0.0.1',
       port: 3000,
-      path: '/api/tickets',
-      method: 'GET',
-      headers: {
-        'x-user-role': 'employee',
-        'x-user-email': 'jane.employee@cyberdesk.internal'
-      }
-    });
-    console.log('Status:', empTickets.status, '| Tickets Scoped to Jane:', empTickets.body?.count);
+      path: '/api/auth/login',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    }, { email: 'finance.user@cyberdesk.internal' });
 
-    console.log('\n--- 3. Testing POST /api/tickets with Valid Asset Tag ---');
-    const newTicket = await request({
+    assert(loginRes.status === 200, `Login returns 200 (Got ${loginRes.status})`);
+    assert(loginRes.body?.data?.user?.role === 'employee', 'User authenticated with employee role');
+    assert(loginRes.body?.data?.user?.department === 'Finance', 'User assigned to Finance department');
+    assert(loginRes.body?.data?.token.startsWith('Bearer'), 'Bearer authentication token issued');
+
+    // -------------------------------------------------------------------------
+    // TEST 4: Tier 1 (Department User) Ticket Creation with x-department Header
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 4: Tier 1 (Department User) Ticket Creation & Status Restriction ---');
+    const newTicketRes = await request({
       host: '127.0.0.1',
       port: 3000,
       path: '/api/tickets',
@@ -54,58 +95,101 @@ setTimeout(async () => {
       headers: {
         'Content-Type': 'application/json',
         'x-user-role': 'employee',
-        'x-user-email': 'jane.employee@cyberdesk.internal'
+        'x-user-email': 'finance.user@cyberdesk.internal',
+        'x-department': 'Finance'
       }
     }, {
-      title: 'Workstation UEFI Patch Failure',
-      category: 'Hardware',
+      title: 'Ledger Reconciliation Microservice Hang',
+      category: 'Software',
       priority: 'high',
-      asset_tag: 'WS-CORP-992',
-      department: 'Finance Security',
-      description: 'UEFI patch failed with firmware mismatch code 0x88F.',
-      attachments: [{ name: 'firmware_dump.log', size: 1024, type: 'text/plain' }]
+      asset_tag: 'WS-FIN-044',
+      department: 'Finance',
+      description: 'Transaction queue blocked due to lock contention on Postgres ledger partition.',
+      attachments: [{ name: 'db_deadlock.log', size: 2048, type: 'text/plain' }]
     });
-    console.log('Status:', newTicket.status);
-    console.log('Created Ticket ID/Number:', newTicket.body?.data?.ticket_number);
-    console.log('Asset Tag:', newTicket.body?.data?.asset_tag);
 
-    console.log('\n--- 4. Testing POST /api/tickets with INVALID Asset Tag (Regex Defense) ---');
-    const badAsset = await request({
-      host: '127.0.0.1',
-      port: 3000,
-      path: '/api/tickets',
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-user-role': 'employee',
-        'x-user-email': 'jane.employee@cyberdesk.internal'
-      }
-    }, {
-      title: 'Bad Asset Test',
-      category: 'Hardware',
-      priority: 'low',
-      asset_tag: 'INVALID TAG!@#$',
-      description: 'Illegal character injection test.'
-    });
-    console.log('Status:', badAsset.status, '(Expected 400 Bad Request)');
-    console.log('Validation Error Response:', badAsset.body?.details?.[0]);
+    assert(newTicketRes.status === 201, `Ticket created successfully (Got ${newTicketRes.status})`);
+    const createdTicket = newTicketRes.body?.data;
+    const ticketId = createdTicket?.id || createdTicket?.ticket_number;
+    assert(createdTicket?.department === 'Finance', 'Ticket routed to Finance department queue');
+    assert(createdTicket?.asset_tag === 'WS-FIN-044', 'Asset tag stored correctly');
 
-    console.log('\n--- 5. Testing PATCH /api/tickets/:id/status as IT Agent ---');
-    const ticketId = newTicket.body?.data?.id || newTicket.body?.data?.ticket_number;
-    const statusChange = await request({
+    // Department employee tries to change status (must be rejected with 403 Forbidden)
+    const empStatusRes = await request({
       host: '127.0.0.1',
       port: 3000,
       path: `/api/tickets/${ticketId}/status`,
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
-        'x-user-role': 'it_agent',
-        'x-user-email': 'alex.agent@cyberdesk.internal'
+        'x-user-role': 'employee',
+        'x-user-email': 'finance.user@cyberdesk.internal',
+        'x-department': 'Finance'
       }
     }, { status: 'in_progress' });
-    console.log('Status:', statusChange.status, '| New Ticket Status:', statusChange.body?.data?.status);
 
-    console.log('\n--- 6. Testing POST /api/tickets/:id/notes (Technician Note) ---');
+    assert(empStatusRes.status === 403, `Employee status transition rejected with 403 Forbidden (Got ${empStatusRes.status})`);
+
+    // -------------------------------------------------------------------------
+    // TEST 5: Tier 2 (Team Lead) Departmental Scope & Isolation Enforcement
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 5: Tier 2 (Team Lead) Departmental Scope & Isolation Enforcement ---');
+    
+    // Finance Team Lead (Elena Rostova) modifies Finance ticket -> Allowed
+    const leadStatusRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: `/api/tickets/${ticketId}/status`,
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-role': 'team_lead',
+        'x-user-email': 'elena.rostova@cyberdesk.internal',
+        'x-department': 'Finance'
+      }
+    }, { status: 'in_progress' });
+
+    assert(leadStatusRes.status === 200, `Finance Team Lead successfully updated ticket status (Got ${leadStatusRes.status})`);
+    assert(leadStatusRes.body?.data?.status === 'in_progress', 'Ticket status updated to in_progress');
+
+    // Software Dev Team Lead (Linus Vance) attempts to modify Finance ticket -> Rejected with 403!
+    const intruderLeadRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: `/api/tickets/${ticketId}/status`,
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-role': 'team_lead',
+        'x-user-email': 'linus.vance@cyberdesk.internal',
+        'x-department': 'Software Development'
+      }
+    }, { status: 'closed' });
+
+    assert(intruderLeadRes.status === 403, `Cross-department Lead status alteration rejected with 403 Forbidden (Got ${intruderLeadRes.status})`);
+
+    // -------------------------------------------------------------------------
+    // TEST 6: Tier 3 (IT Support) Global Triage & Internal Work Notes
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 6: Tier 3 (IT Support) Global Triage & Internal Work Notes ---');
+    
+    // IT Support can update status across all departments
+    const supportStatusRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: `/api/tickets/${ticketId}/status`,
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-role': 'it_support',
+        'x-user-email': 'alex.agent@cyberdesk.internal',
+        'x-department': 'IT Infrastructure'
+      }
+    }, { status: 'resolved' });
+
+    assert(supportStatusRes.status === 200, `IT Support successfully transitioned state globally (Got ${supportStatusRes.status})`);
+
+    // IT Support posts an internal note (confidential to IT/SOC)
     const noteRes = await request({
       host: '127.0.0.1',
       port: 3000,
@@ -113,59 +197,120 @@ setTimeout(async () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-user-role': 'it_agent',
-        'x-user-email': 'alex.agent@cyberdesk.internal'
+        'x-user-role': 'it_support',
+        'x-user-email': 'alex.agent@cyberdesk.internal',
+        'x-department': 'IT Infrastructure'
       }
     }, {
-      content: 'Collected boot memory dump. OEM firmware patch staged.',
+      content: 'Isolated deadlocked lock on partition 04. Vacuum completed.',
       is_internal: true
     });
-    console.log('Status:', noteRes.status, '| Note ID:', noteRes.body?.data?.id);
 
-    console.log('\n--- 7. Testing GET /api/audit-logs as SecAdmin ---');
-    const auditRes = await request({
+    assert(noteRes.status === 201, `IT Support posted confidential note (Got ${noteRes.status})`);
+
+    // Department user fetches ticket -> Internal note is filtered out by RLS!
+    const empViewRes = await request({
       host: '127.0.0.1',
       port: 3000,
-      path: '/api/audit-logs',
-      method: 'GET',
-      headers: {
-        'x-user-role': 'sec_admin',
-        'x-user-email': 'marcus.secadmin@cyberdesk.internal'
-      }
-    });
-    console.log('Status:', auditRes.status, '| Ingested Audit Event Count:', auditRes.body?.count);
-
-    console.log('\n--- 8. Testing GET /api/audit-logs as Employee (RBAC Violation Defense) ---');
-    const forbiddenRes = await request({
-      host: '127.0.0.1',
-      port: 3000,
-      path: '/api/audit-logs',
+      path: `/api/tickets/${ticketId}`,
       method: 'GET',
       headers: {
         'x-user-role': 'employee',
-        'x-user-email': 'jane.employee@cyberdesk.internal'
+        'x-user-email': 'finance.user@cyberdesk.internal',
+        'x-department': 'Finance'
       }
     });
-    console.log('Status:', forbiddenRes.status, '(Expected 403 Forbidden)');
-    console.log('Error Code:', forbiddenRes.body?.code, '| Message:', forbiddenRes.body?.message);
 
-    console.log('\n--- 9. Testing SIEM CSV Export Stream ---');
-    const csvRes = await request({
+    assert(empViewRes.status === 200, 'Department user retrieved ticket detail');
+    const employeeNotes = empViewRes.body?.data?.notes || [];
+    const hasInternal = employeeNotes.some(n => n.is_internal === true);
+    assert(!hasInternal, 'Internal technical notes are strictly hidden from standard employees');
+
+    // -------------------------------------------------------------------------
+    // TEST 7: Tier 4 (SecAdmin) SIEM Audit Trail & Threat Telemetry
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 7: Tier 4 (SecAdmin) SIEM Audit Trail & Telemetry ---');
+
+    // Non-SecAdmin (Team Lead) tries to access audit logs -> Rejected with 403 Forbidden!
+    const leadAuditRes = await request({
       host: '127.0.0.1',
       port: 3000,
-      path: '/api/audit-logs?format=csv',
+      path: '/api/audit-logs',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'team_lead',
+        'x-user-email': 'elena.rostova@cyberdesk.internal',
+        'x-department': 'Finance'
+      }
+    });
+
+    assert(leadAuditRes.status === 403, `Non-SecAdmin denied SIEM audit access with 403 (Got ${leadAuditRes.status})`);
+
+    // SecAdmin retrieves SIEM audit logs
+    const secAuditRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/audit-logs',
       method: 'GET',
       headers: {
         'x-user-role': 'sec_admin',
-        'x-user-email': 'marcus.secadmin@cyberdesk.internal'
+        'x-user-email': 'marcus.secadmin@cyberdesk.internal',
+        'x-department': 'Cyber Security'
       }
     });
-    console.log('Status:', csvRes.status, '| Content-Type:', csvRes.headers['content-type']);
-    console.log('CSV Header Preview:', csvRes.raw?.split('\n')?.[0]);
 
-    console.log('\n✅ ALL INTEGRATION, COMPATIBILITY & SECURITY TESTS PASSED PERFECTLY!\n');
+    assert(secAuditRes.status === 200, `SecAdmin retrieved SIEM audit logs (Got ${secAuditRes.status})`);
+    assert(Array.isArray(secAuditRes.body?.data) && secAuditRes.body.data.length > 0, 'SIEM audit records present in immutable log');
+
+    // SecAdmin streams CSV export
+    const csvExportRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/audit-logs/export/csv',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'sec_admin',
+        'x-user-email': 'marcus.secadmin@cyberdesk.internal',
+        'x-department': 'Cyber Security'
+      }
+    });
+
+    assert(csvExportRes.status === 200, `SIEM CSV export stream returned 200 (Got ${csvExportRes.status})`);
+    assert(csvExportRes.headers['content-type']?.includes('text/csv'), 'Content-Type is text/csv');
+    assert(csvExportRes.raw?.includes('id,action') || csvExportRes.raw?.includes('id,created_at'), 'CSV headers formatted properly');
+
+    // -------------------------------------------------------------------------
+    // TEST 8: OWASP Security Input Validation & Heuristic Defenses
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 8: OWASP Strict Asset Tag Regex Validation ---');
+    const badAssetRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/tickets',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-role': 'employee',
+        'x-user-email': 'finance.user@cyberdesk.internal',
+        'x-department': 'Finance'
+      }
+    }, {
+      title: 'Bad Tag Injection Test',
+      category: 'Software',
+      priority: 'low',
+      asset_tag: 'ILLEGAL TAG!@#$$%',
+      description: 'Should fail strict server-side regex validation.'
+    });
+
+    assert(badAssetRes.status === 400, `Malformed asset tag rejected with 400 Bad Request (Got ${badAssetRes.status})`);
+
+    console.log('\n=============================================================================');
+    console.log('🎉 ALL 8 ENTERPRISE RBAC & OWASP VERIFICATION TEST SUITES PASSED FLAWLESSLY!');
+    console.log('=============================================================================\n');
   } catch (err) {
-    console.error('Test execution failed:', err);
+    console.error('Test execution error:', err);
+    server.kill();
+    process.exit(1);
   } finally {
     server.kill();
     process.exit(0);

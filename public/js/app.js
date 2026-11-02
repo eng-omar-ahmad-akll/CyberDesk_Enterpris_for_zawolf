@@ -1,45 +1,71 @@
 // =============================================================================
-// CyberDesk Enterprise - Application Logic & RBAC Orchestrator
-// Hardened with explicit DOM Event Listeners & Zero Inline Handlers (CSP Safe)
+// CyberDesk Enterprise - Application Logic & Enterprise RBAC Orchestrator
+// Hardened with explicit DOM Event Listeners & Zero Inline Handlers (OWASP CSP Safe)
+// Supports 5 Departments, 65 Enterprise Identities, and 4-Tier Granular RBAC
 // =============================================================================
 
-const ROLES_CONFIG = {
+// Default Fallback Identities if Directory API is booting
+const DEFAULT_USER = {
+  id: 'emp-fin-primary',
+  name: 'Alice Morgan',
+  email: 'finance.user@cyberdesk.internal',
+  role: 'employee',
+  department: 'Finance',
+  title: 'Senior Financial Analyst',
+  badge: 'Employee Portal',
+  badgeColor: 'bg-blue-500/10 text-blue-400 border-blue-500/20'
+};
+
+const ROLE_METADATA = {
   employee: {
-    role: 'employee',
-    name: 'Jane Doe',
-    email: 'jane.employee@cyberdesk.internal',
     badge: 'Employee Portal',
     badgeColor: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
     description: 'Self-Service Support, Ticket Submission & Status Tracking'
   },
-  it_agent: {
-    role: 'it_agent',
-    name: 'Alex Vance',
-    email: 'alex.agent@cyberdesk.internal',
-    badge: 'IT Tier-2 Agent',
+  team_lead: {
+    badge: 'Team Leader',
+    badgeColor: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+    description: 'Departmental Queue Oversight, State Transitions & Supervisory Approvals'
+  },
+  it_support: {
+    badge: 'IT Support Specialist',
     badgeColor: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-    description: 'Triage Queue, Status State Transitions & Internal Work Notes'
+    description: 'Global Triage Queue, Cross-Department Diagnostics & Technical Work Notes'
+  },
+  it_agent: {
+    badge: 'IT Support Specialist',
+    badgeColor: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+    description: 'Global Triage Queue, Cross-Department Diagnostics & Technical Work Notes'
   },
   sec_admin: {
-    role: 'sec_admin',
-    name: 'Marcus Holloway',
-    email: 'marcus.secadmin@cyberdesk.internal',
     badge: 'SecOps Administrator',
     badgeColor: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
-    description: 'Full Triage, Security Incident Response & Immutable SIEM Audit Logs'
+    description: 'Full Triage, Security Incident Response & Immutable SIEM Audit Trail'
   }
 };
 
+const DEPARTMENTS_LIST = [
+  'IT Infrastructure',
+  'Cyber Security',
+  'Software Development',
+  'Operations',
+  'Finance'
+];
+
 const state = {
-  currentRole: 'employee',
-  currentUser: ROLES_CONFIG.employee,
+  currentUser: DEFAULT_USER,
+  currentRole: DEFAULT_USER.role,
   activeTab: 'tickets', // 'tickets', 'create', 'triage', 'secadmin'
+  directory: null, // Populated from /api/auth/directory
+  activeLoginTab: 'department_users', // 'department_users', 'leads', 'support', 'secadmin', 'employees'
+  loginDeptFilter: 'all',
   tickets: [],
   selectedTicket: null,
   auditLogs: [],
   telemetry: {},
   ticketFilters: {
     search: '',
+    department: 'all',
     status: 'all',
     priority: 'all',
     category: 'all'
@@ -56,8 +82,11 @@ const state = {
 // -----------------------------------------------------------------------------
 async function apiFetch(endpoint, options = {}) {
   const headers = {
-    'x-user-role': state.currentRole,
+    'x-user-role': state.currentUser.role,
     'x-user-email': state.currentUser.email,
+    'x-department': state.currentUser.department || 'Finance',
+    'x-user-department': state.currentUser.department || 'Finance',
+    'Authorization': `Bearer ${state.currentUser.email}`,
     ...(options.headers || {})
   };
 
@@ -70,7 +99,9 @@ async function apiFetch(endpoint, options = {}) {
     const contentType = res.headers.get('content-type') || '';
 
     if (!res.ok) {
-      const errorData = contentType.includes('application/json') ? await res.json() : { message: res.statusText };
+      const errorData = contentType.includes('application/json')
+        ? await res.json()
+        : { message: res.statusText };
       throw new Error(errorData.message || errorData.error || `HTTP ${res.status}`);
     }
 
@@ -86,7 +117,7 @@ async function apiFetch(endpoint, options = {}) {
 }
 
 // -----------------------------------------------------------------------------
-// Toast Notification Engine (No Inline Event Handlers)
+// Toast Notification Engine (Zero Inline Event Handlers)
 // -----------------------------------------------------------------------------
 function showToast(message, type = 'info') {
   const container = document.getElementById('toast-container');
@@ -116,7 +147,6 @@ function showToast(message, type = 'info') {
     </button>
   `;
 
-  // Attach clean dismiss event listener
   const dismissBtn = toast.querySelector('.toast-dismiss-btn');
   if (dismissBtn) {
     dismissBtn.addEventListener('click', () => toast.remove());
@@ -136,102 +166,255 @@ function showToast(message, type = 'info') {
 }
 
 // -----------------------------------------------------------------------------
-// Role Switcher
+// Enterprise Directory & Persona Authentication
 // -----------------------------------------------------------------------------
-function switchRole(newRole) {
-  if (!ROLES_CONFIG[newRole]) return;
-
-  state.currentRole = newRole;
-  state.currentUser = ROLES_CONFIG[newRole];
-
-  // Update Desktop & Mobile Role Buttons Style
-  document.querySelectorAll('.role-switcher-btn').forEach(btn => {
-    const role = btn.dataset.role;
-    if (role === newRole) {
-      btn.className = 'role-switcher-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white shadow-lg shadow-blue-600/30 flex items-center gap-1.5 transition';
-    } else {
-      btn.className = 'role-switcher-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 flex items-center gap-1.5 transition';
+async function fetchDirectory() {
+  try {
+    const res = await apiFetch('/api/auth/directory');
+    if (res.success && res.data) {
+      state.directory = res.data;
+      renderLoginPersonas();
     }
-  });
-
-  document.querySelectorAll('.mobile-role-btn').forEach(btn => {
-    const role = btn.dataset.mobileRole;
-    if (role === newRole) {
-      btn.className = 'mobile-role-btn px-2 py-1 text-xs rounded bg-blue-600 text-white font-bold';
-    } else {
-      btn.className = 'mobile-role-btn px-2 py-1 text-xs rounded bg-slate-800 text-slate-200';
-    }
-  });
-
-  // Update Header User Profile Display
-  const userDisplay = document.getElementById('current-user-display');
-  if (userDisplay) {
-    userDisplay.innerHTML = `
-      <div class="text-right">
-        <div class="text-xs font-bold text-slate-200">${state.currentUser.name}</div>
-        <div class="text-[11px] text-slate-400 font-mono">${state.currentUser.email}</div>
-      </div>
-      <span class="px-2.5 py-1 text-[11px] font-bold rounded-md border ${state.currentUser.badgeColor}">
-        ${state.currentUser.badge}
-      </span>
-    `;
+  } catch (err) {
+    console.warn('[AUTH DIRECTORY] Bootstrapping fallback directory...');
   }
-
-  // Adjust default view tab according to role
-  if (newRole === 'employee') {
-    state.activeTab = 'tickets';
-  } else if (newRole === 'it_agent') {
-    state.activeTab = 'triage';
-  } else if (newRole === 'sec_admin') {
-    state.activeTab = 'secadmin';
-  }
-
-  updateNavigationVisibility();
-  loadData();
-  showToast(`Switched persona to: ${state.currentUser.name} (${state.currentUser.badge})`, 'info');
 }
 
-function updateNavigationVisibility() {
-  const employeeNav = document.getElementById('nav-employee');
-  const agentNav = document.getElementById('nav-agent');
-  const secAdminNav = document.getElementById('nav-secadmin');
+async function selectPersona(email) {
+  try {
+    const res = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email })
+    });
 
-  // Highlight active tab
-  document.querySelectorAll('.nav-tab-btn').forEach(btn => {
-    if (btn.dataset.tab === state.activeTab) {
-      btn.classList.add('text-blue-400', 'border-b-2', 'border-blue-500', 'bg-blue-500/10');
-      btn.classList.remove('text-slate-400', 'border-transparent');
-    } else {
-      btn.classList.remove('text-blue-400', 'border-b-2', 'border-blue-500', 'bg-blue-500/10');
-      btn.classList.add('text-slate-400', 'border-transparent');
+    if (res.success && res.data && res.data.user) {
+      const user = res.data.user;
+      const meta = ROLE_METADATA[user.role] || ROLE_METADATA.employee;
+
+      state.currentUser = {
+        ...user,
+        badge: meta.badge,
+        badgeColor: meta.badgeColor
+      };
+      state.currentRole = user.role;
+
+      localStorage.setItem('cyberdesk_active_user', JSON.stringify(state.currentUser));
+
+      // Close login modal
+      const loginModal = document.getElementById('login-modal');
+      if (loginModal) loginModal.classList.add('hidden');
+
+      // Default active tab based on role
+      if (user.role === 'employee') {
+        state.activeTab = 'tickets';
+      } else if (user.role === 'team_lead') {
+        state.activeTab = 'tickets';
+      } else if (user.role === 'it_support' || user.role === 'it_agent') {
+        state.activeTab = 'triage';
+      } else if (user.role === 'sec_admin') {
+        state.activeTab = 'secadmin';
+      }
+
+      updateUserDisplay();
+      renderNavigationTabs();
+      updateDepartmentSelects();
+      await loadData();
+
+      showToast(`Authenticated as ${user.name} (${user.title})`, 'success');
     }
+  } catch (err) {
+    console.error('Persona selection failed:', err);
+  }
+}
+
+function updateUserDisplay() {
+  const userDisplay = document.getElementById('current-user-display');
+  if (!userDisplay) return;
+
+  const u = state.currentUser;
+  const meta = ROLE_METADATA[u.role] || ROLE_METADATA.employee;
+
+  userDisplay.innerHTML = `
+    <div class="text-right">
+      <div class="text-xs font-bold text-slate-100">${CyberSecurity.sanitizeHTML(u.name)}</div>
+      <div class="text-[10px] text-slate-400 font-mono">${CyberSecurity.sanitizeHTML(u.department)} • ${CyberSecurity.sanitizeHTML(u.email)}</div>
+    </div>
+    <span class="px-2.5 py-1 text-[10px] font-bold rounded-lg border font-mono ${meta.badgeColor}">
+      ${meta.badge}
+    </span>
+  `;
+}
+
+function updateDepartmentSelects() {
+  const createDeptSelect = document.getElementById('ticket-dept');
+  if (createDeptSelect) {
+    if (state.currentRole === 'employee' || state.currentRole === 'team_lead') {
+      createDeptSelect.value = state.currentUser.department;
+      createDeptSelect.disabled = true;
+    } else {
+      createDeptSelect.disabled = false;
+      createDeptSelect.value = state.currentUser.department || 'Operations';
+    }
+  }
+
+  const deptFilter = document.getElementById('ticket-dept-filter');
+  if (deptFilter) {
+    if (state.currentRole === 'employee' || state.currentRole === 'team_lead') {
+      deptFilter.value = state.currentUser.department;
+      deptFilter.disabled = true;
+      state.ticketFilters.department = state.currentUser.department;
+    } else {
+      deptFilter.disabled = false;
+      deptFilter.value = state.ticketFilters.department || 'all';
+    }
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Role-Adaptive Navigation Bar Rendering
+// -----------------------------------------------------------------------------
+function renderNavigationTabs() {
+  const container = document.getElementById('nav-tabs-container');
+  if (!container) return;
+
+  const role = state.currentRole;
+  let tabs = [];
+
+  if (role === 'employee') {
+    tabs = [
+      { id: 'tickets', label: 'My Tickets', icon: 'ticket' },
+      { id: 'create', label: 'New Incident / Request', icon: 'plus-circle' }
+    ];
+  } else if (role === 'team_lead') {
+    tabs = [
+      { id: 'tickets', label: `${state.currentUser.department} Department Queue`, icon: 'folder-kanban' },
+      { id: 'triage', label: 'Department Triage', icon: 'list-checks' },
+      { id: 'create', label: 'New Incident / Request', icon: 'plus-circle' }
+    ];
+  } else if (role === 'it_support' || role === 'it_agent') {
+    tabs = [
+      { id: 'triage', label: 'Global Triage Queue', icon: 'life-buoy' },
+      { id: 'tickets', label: 'All Department Tickets', icon: 'layers' },
+      { id: 'create', label: 'New Incident / Request', icon: 'plus-circle' }
+    ];
+  } else if (role === 'sec_admin') {
+    tabs = [
+      { id: 'secadmin', label: 'SecOps SIEM & Threat Telemetry', icon: 'shield-alert' },
+      { id: 'triage', label: 'Global Triage Queue', icon: 'life-buoy' },
+      { id: 'tickets', label: 'All Department Tickets', icon: 'layers' },
+      { id: 'create', label: 'New Incident / Request', icon: 'plus-circle' }
+    ];
+  }
+
+  container.innerHTML = tabs.map(tab => {
+    const isActive = state.activeTab === tab.id;
+    return `
+      <button type="button" data-tab="${tab.id}" class="nav-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+        isActive
+          ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30'
+          : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+      }">
+        <i data-lucide="${tab.icon}" class="w-3.5 h-3.5"></i>
+        <span>${tab.label}</span>
+      </button>
+    `;
+  }).join('');
+
+  // Attach event listeners to generated navigation buttons
+  container.querySelectorAll('.nav-tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => setTab(btn.dataset.tab));
   });
 
-  if (state.currentRole === 'employee') {
-    employeeNav.classList.remove('hidden');
-    agentNav.classList.add('hidden');
-    secAdminNav.classList.add('hidden');
-  } else if (state.currentRole === 'it_agent') {
-    employeeNav.classList.remove('hidden');
-    agentNav.classList.remove('hidden');
-    secAdminNav.classList.add('hidden');
-  } else {
-    // SecAdmin has visibility over all views
-    employeeNav.classList.remove('hidden');
-    agentNav.classList.remove('hidden');
-    secAdminNav.classList.remove('hidden');
-  }
+  if (window.lucide) lucide.createIcons({ root: container });
 
   renderCurrentTab();
 }
 
 function setTab(tabName) {
   state.activeTab = tabName;
-  updateNavigationVisibility();
+  renderNavigationTabs();
 }
 
 // -----------------------------------------------------------------------------
-// Data Fetching
+// Persona Switcher Modal Grid Rendering
+// -----------------------------------------------------------------------------
+function renderLoginPersonas() {
+  const grid = document.getElementById('login-personas-grid');
+  if (!grid || !state.directory) return;
+
+  const tab = state.activeLoginTab;
+  const deptFilter = state.loginDeptFilter;
+  let usersToDisplay = [];
+
+  if (tab === 'department_users') {
+    const deptUsers = state.directory.department_users || [];
+    if (deptFilter === 'all') {
+      usersToDisplay = deptUsers;
+    } else {
+      usersToDisplay = deptUsers.filter(u => u.department === deptFilter);
+    }
+  } else if (tab === 'leads') {
+    const leads = state.directory.team_leads || [];
+    if (deptFilter === 'all') {
+      usersToDisplay = leads;
+    } else {
+      usersToDisplay = leads.filter(u => u.department === deptFilter);
+    }
+  } else if (tab === 'support') {
+    usersToDisplay = state.directory.it_support || [];
+  } else if (tab === 'secadmin') {
+    usersToDisplay = state.directory.sec_admin || [];
+  } else if (tab === 'employees') {
+    const byDept = state.directory.employees_by_dept || {};
+    if (deptFilter === 'all') {
+      Object.values(byDept).forEach(arr => usersToDisplay.push(...arr));
+    } else {
+      usersToDisplay = byDept[deptFilter] || [];
+    }
+  }
+
+  if (usersToDisplay.length === 0) {
+    grid.innerHTML = `
+      <div class="col-span-full py-8 text-center text-xs text-slate-500">
+        No personnel found for the selected department filter.
+      </div>
+    `;
+    return;
+  }
+
+  grid.innerHTML = usersToDisplay.map(user => {
+    const isSelected = state.currentUser.email === user.email;
+    const meta = ROLE_METADATA[user.role] || ROLE_METADATA.employee;
+
+    return `
+      <div data-persona-email="${user.email}" class="persona-card p-3 rounded-xl border cursor-pointer transition flex flex-col justify-between ${
+        isSelected
+          ? 'bg-blue-600/15 border-blue-500 shadow-md shadow-blue-500/10'
+          : 'bg-slate-900 hover:bg-slate-800/80 border-slate-800 hover:border-slate-700'
+      }">
+        <div class="flex items-start justify-between gap-2 mb-1.5">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-slate-200 truncate flex items-center gap-1.5">
+              <span>${CyberSecurity.sanitizeHTML(user.name)}</span>
+              ${isSelected ? '<span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>' : ''}
+            </div>
+            <div class="text-[11px] text-slate-400 truncate">${CyberSecurity.sanitizeHTML(user.title)}</div>
+          </div>
+          <span class="px-1.5 py-0.5 text-[9px] font-bold rounded border font-mono shrink-0 ${meta.badgeColor}">
+            ${meta.badge}
+          </span>
+        </div>
+        <div class="flex items-center justify-between text-[10px] text-slate-500 pt-1.5 border-t border-slate-800/60 font-mono">
+          <span class="text-slate-400 truncate">${CyberSecurity.sanitizeHTML(user.department)}</span>
+          <span class="text-cyan-400 truncate">${CyberSecurity.sanitizeHTML(user.email)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// -----------------------------------------------------------------------------
+// Data Fetching & Sync
 // -----------------------------------------------------------------------------
 async function loadData() {
   await fetchTickets();
@@ -248,6 +431,11 @@ async function fetchTickets() {
     if (state.ticketFilters.priority !== 'all') params.append('priority', state.ticketFilters.priority);
     if (state.ticketFilters.category !== 'all') params.append('category', state.ticketFilters.category);
     if (state.ticketFilters.search) params.append('search', state.ticketFilters.search);
+
+    // Pass department query if scoped or filtered
+    if (state.ticketFilters.department && state.ticketFilters.department !== 'all') {
+      params.append('department', state.ticketFilters.department);
+    }
 
     const res = await apiFetch(`/api/tickets?${params.toString()}`);
     state.tickets = res.data || [];
@@ -286,7 +474,7 @@ async function fetchTelemetry() {
 }
 
 // -----------------------------------------------------------------------------
-// View Renderers
+// View Switching & Rendering
 // -----------------------------------------------------------------------------
 function renderCurrentTab() {
   const container = document.getElementById('view-container');
@@ -296,6 +484,22 @@ function renderCurrentTab() {
   document.getElementById('view-create').classList.toggle('hidden', state.activeTab !== 'create');
   document.getElementById('view-triage').classList.toggle('hidden', state.activeTab !== 'triage');
   document.getElementById('view-secadmin').classList.toggle('hidden', state.activeTab !== 'secadmin');
+
+  // Dynamic headings based on role
+  const ticketsHeading = document.getElementById('tickets-view-heading');
+  const ticketsSubheading = document.getElementById('tickets-view-subheading');
+  if (ticketsHeading) {
+    if (state.currentRole === 'employee') {
+      ticketsHeading.innerText = 'My Submitted Tickets';
+      ticketsSubheading.innerText = `Viewing requests submitted by ${state.currentUser.email}.`;
+    } else if (state.currentRole === 'team_lead') {
+      ticketsHeading.innerText = `${state.currentUser.department} Department Tickets`;
+      ticketsSubheading.innerText = `Supervisory oversight for ${state.currentUser.department} personnel.`;
+    } else {
+      ticketsHeading.innerText = 'Enterprise Global Tickets';
+      ticketsSubheading.innerText = 'Cross-departmental ticket monitoring and dispatch.';
+    }
+  }
 
   if (state.activeTab === 'tickets') renderTickets();
   if (state.activeTab === 'triage') renderTriage();
@@ -314,7 +518,7 @@ function getPriorityBadge(priority) {
     medium: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
     low: 'bg-slate-500/10 text-slate-400 border-slate-500/30'
   };
-  return `<span class="px-2 py-0.5 text-xs uppercase tracking-wider rounded border ${map[priority] || map.low}">${priority}</span>`;
+  return `<span class="px-2 py-0.5 text-[10px] uppercase tracking-wider rounded border font-mono ${map[priority] || map.low}">${priority}</span>`;
 }
 
 function getStatusBadge(status) {
@@ -326,11 +530,23 @@ function getStatusBadge(status) {
     closed: 'bg-slate-700/30 text-slate-400 border-slate-700'
   };
   const label = (status || 'open').replace('_', ' ');
-  return `<span class="px-2.5 py-0.5 text-xs font-semibold capitalize rounded-full border ${map[status] || map.open}">${label}</span>`;
+  return `<span class="px-2 py-0.5 text-[10px] font-semibold capitalize rounded-full border ${map[status] || map.open}">${label}</span>`;
+}
+
+function getDepartmentPill(dept) {
+  const colors = {
+    'Finance': 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+    'IT Infrastructure': 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20',
+    'Cyber Security': 'bg-rose-500/10 text-rose-400 border-rose-500/20',
+    'Software Development': 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20',
+    'Operations': 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+  };
+  const cls = colors[dept] || 'bg-slate-800 text-slate-300 border-slate-700';
+  return `<span class="px-2 py-0.5 text-[10px] font-semibold rounded-md border font-mono ${cls}">${CyberSecurity.sanitizeHTML(dept || 'General')}</span>`;
 }
 
 // -----------------------------------------------------------------------------
-// Employee Tickets View (Clean Delegation, No Inline onclick)
+// Tickets Grid Renderer
 // -----------------------------------------------------------------------------
 function renderTickets() {
   const listEl = document.getElementById('tickets-list');
@@ -345,7 +561,7 @@ function renderTickets() {
         <i data-lucide="inbox" class="w-12 h-12 text-slate-600 mx-auto mb-3"></i>
         <h4 class="text-base font-semibold text-slate-300">No Tickets Found</h4>
         <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-          ${state.currentRole === 'employee' ? 'You have no tickets matching this criteria. Click "New Ticket" to submit a request.' : 'No tickets match the active search and filter constraints.'}
+          ${state.currentRole === 'employee' ? 'You have no tickets matching this criteria. Click "New Incident / Request" to submit one.' : 'No tickets match the active search and filter constraints.'}
         </p>
       </div>
     `;
@@ -357,7 +573,10 @@ function renderTickets() {
     <div data-ticket-id="${ticket.id}" class="ticket-card-item cyber-card p-5 rounded-2xl cursor-pointer hover:border-blue-500/50 flex flex-col justify-between group">
       <div>
         <div class="flex items-center justify-between gap-2 mb-2">
-          <span class="text-xs font-mono font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticket.ticket_number)}</span>
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-mono font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticket.ticket_number)}</span>
+            ${getDepartmentPill(ticket.department)}
+          </div>
           <div class="flex items-center gap-1.5">
             ${getPriorityBadge(ticket.priority)}
             ${getStatusBadge(ticket.status)}
@@ -390,14 +609,14 @@ function renderTickets() {
 }
 
 // -----------------------------------------------------------------------------
-// IT Agent Triage Queue View (Event Delegation)
+// Enterprise Triage Queue Table
 // -----------------------------------------------------------------------------
 function renderTriage() {
   const tableBody = document.getElementById('triage-table-body');
   const countEl = document.getElementById('triage-count');
   if (!tableBody) return;
 
-  countEl.innerText = `${state.tickets.length} Tickets in Triage`;
+  countEl.innerText = `${state.tickets.length} Tickets in Queue`;
 
   if (state.tickets.length === 0) {
     tableBody.innerHTML = `
@@ -410,54 +629,71 @@ function renderTriage() {
     return;
   }
 
-  tableBody.innerHTML = state.tickets.map(ticket => `
-    <tr class="hover:bg-slate-800/40 border-b border-slate-800/50 transition">
-      <td class="py-3 px-4 text-xs font-mono font-bold text-blue-400 whitespace-nowrap">
-        ${CyberSecurity.sanitizeHTML(ticket.ticket_number)}
-      </td>
-      <td class="py-3 px-4">
-        <div class="text-xs font-semibold text-slate-200 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.title)}</div>
-        <div class="text-[11px] text-slate-500 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.created_by)}</div>
-      </td>
-      <td class="py-3 px-4 whitespace-nowrap">
-        <span class="text-xs text-slate-300">${CyberSecurity.sanitizeHTML(ticket.category)}</span>
-      </td>
-      <td class="py-3 px-4 whitespace-nowrap font-mono text-xs text-cyan-300">
-        ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}
-      </td>
-      <td class="py-3 px-4 whitespace-nowrap">
-        ${getPriorityBadge(ticket.priority)}
-      </td>
-      <td class="py-3 px-4 whitespace-nowrap">
-        <select data-ticket-id="${ticket.id}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-blue-500">
-          <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
-          <option value="in_progress" ${ticket.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
-          <option value="waiting" ${ticket.status === 'waiting' ? 'selected' : ''}>Waiting</option>
-          <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Resolved</option>
-          <option value="closed" ${ticket.status === 'closed' ? 'selected' : ''}>Closed</option>
-        </select>
-      </td>
-      <td class="py-3 px-4 text-right whitespace-nowrap">
-        <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg border border-slate-700 transition">
-          Inspect & Reply
-        </button>
-      </td>
-    </tr>
-  `).join('');
+  const userRole = state.currentRole;
+  const userDept = state.currentUser.department;
+
+  tableBody.innerHTML = state.tickets.map(ticket => {
+    // Check permission to transition this specific ticket
+    const canTransition = (
+      userRole === 'it_support' ||
+      userRole === 'it_agent' ||
+      userRole === 'sec_admin' ||
+      (userRole === 'team_lead' && (ticket.department || '').toLowerCase() === (userDept || '').toLowerCase())
+    );
+
+    return `
+      <tr class="hover:bg-slate-800/40 border-b border-slate-800/50 transition">
+        <td class="py-3 px-4 text-xs font-mono font-bold text-blue-400 whitespace-nowrap">
+          ${CyberSecurity.sanitizeHTML(ticket.ticket_number)}
+        </td>
+        <td class="py-3 px-4">
+          <div class="text-xs font-semibold text-slate-200 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.title)}</div>
+          <div class="text-[11px] text-slate-500 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.created_by)}</div>
+        </td>
+        <td class="py-3 px-4 whitespace-nowrap">
+          ${getDepartmentPill(ticket.department)}
+        </td>
+        <td class="py-3 px-4 whitespace-nowrap font-mono text-xs text-cyan-300">
+          ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}
+        </td>
+        <td class="py-3 px-4 whitespace-nowrap">
+          ${getPriorityBadge(ticket.priority)}
+        </td>
+        <td class="py-3 px-4 whitespace-nowrap">
+          ${canTransition ? `
+            <select data-ticket-id="${ticket.id}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-blue-500">
+              <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
+              <option value="in_progress" ${ticket.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
+              <option value="waiting" ${ticket.status === 'waiting' ? 'selected' : ''}>Waiting</option>
+              <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Resolved</option>
+              <option value="closed" ${ticket.status === 'closed' ? 'selected' : ''}>Closed</option>
+            </select>
+          ` : `
+            ${getStatusBadge(ticket.status)}
+          `}
+        </td>
+        <td class="py-3 px-4 text-right whitespace-nowrap">
+          <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg border border-slate-700 transition">
+            Inspect & Reply
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
 
   if (window.lucide) lucide.createIcons({ root: tableBody });
 }
 
 // -----------------------------------------------------------------------------
-// SecAdmin Dashboard & Telemetry
+// SecAdmin SIEM Dashboard & Audit Trail
 // -----------------------------------------------------------------------------
 function renderTelemetry() {
   const t = state.telemetry;
   const cards = [
-    { label: 'Active Incidents', val: t.total || 0, icon: 'shield-alert', color: 'text-blue-400' },
-    { label: 'Critical Backlog', val: t.criticalCount || 0, icon: 'flame', color: 'text-rose-400', glow: t.criticalCount > 0 },
+    { label: 'Active Incidents', val: t.total || state.tickets.length, icon: 'shield-alert', color: 'text-blue-400' },
+    { label: 'Critical Backlog', val: t.criticalCount || 0, icon: 'flame', color: 'text-rose-400', glow: (t.criticalCount || 0) > 0 },
     { label: 'Security Alerts', val: t.securityIncidents || 0, icon: 'alert-triangle', color: 'text-amber-400' },
-    { label: 'SIEM Logs Logged', val: t.totalAuditLogs || state.auditLogs.length, icon: 'database', color: 'text-emerald-400' }
+    { label: 'SIEM Audit Events', val: t.totalAuditLogs || state.auditLogs.length, icon: 'database', color: 'text-emerald-400' }
   ];
 
   const container = document.getElementById('telemetry-cards');
@@ -495,7 +731,10 @@ function renderAuditLogs() {
   }
 
   tableBody.innerHTML = state.auditLogs.map(log => {
-    const isAlert = (log.action || '').includes('UNAUTHORIZED') || (log.action || '').includes('DENIED');
+    const isAlert = (log.action || '').includes('UNAUTHORIZED') ||
+                    (log.action || '').includes('DENIED') ||
+                    (log.action || '').includes('BREACH');
+
     return `
       <tr class="hover:bg-slate-800/40 border-b border-slate-800/50 transition font-mono text-[11px] ${isAlert ? 'bg-rose-950/20' : ''}">
         <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">
@@ -525,7 +764,7 @@ function renderAuditLogs() {
 }
 
 // -----------------------------------------------------------------------------
-// Status Transition Handler
+// Direct Status Update Handler
 // -----------------------------------------------------------------------------
 async function updateTicketStatusDirect(ticketId, newStatus) {
   try {
@@ -542,7 +781,7 @@ async function updateTicketStatusDirect(ticketId, newStatus) {
 }
 
 // -----------------------------------------------------------------------------
-// Ticket Detail & Conversation Modal (Event Listener Bound)
+// Ticket Detail & Conversation Modal
 // -----------------------------------------------------------------------------
 async function openTicketDetailModal(ticketId) {
   try {
@@ -553,14 +792,24 @@ async function openTicketDetailModal(ticketId) {
     const modal = document.getElementById('ticket-modal');
     const modalContent = document.getElementById('ticket-modal-content');
 
-    const canChangeStatus = state.currentRole === 'it_agent' || state.currentRole === 'sec_admin';
-    const canAddInternalNote = state.currentRole === 'it_agent' || state.currentRole === 'sec_admin';
+    const userRole = state.currentRole;
+    const userDept = state.currentUser.department;
+
+    const canChangeStatus = (
+      userRole === 'it_support' ||
+      userRole === 'it_agent' ||
+      userRole === 'sec_admin' ||
+      (userRole === 'team_lead' && (ticket.department || '').toLowerCase() === (userDept || '').toLowerCase())
+    );
+
+    const canAddInternalNote = (userRole === 'it_support' || userRole === 'it_agent' || userRole === 'sec_admin');
 
     modalContent.innerHTML = `
       <div class="flex items-start justify-between border-b border-slate-800 pb-4 mb-4">
         <div>
           <div class="flex items-center gap-2 mb-1">
             <span class="font-mono text-xs font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticket.ticket_number)}</span>
+            ${getDepartmentPill(ticket.department)}
             ${getPriorityBadge(ticket.priority)}
             ${getStatusBadge(ticket.status)}
             <span class="font-mono text-xs bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-cyan-300">
@@ -611,7 +860,7 @@ async function openTicketDetailModal(ticketId) {
                       <span class="text-[10px] text-slate-400">(${CyberSecurity.sanitizeHTML(note.author_role)})</span>
                     </div>
                     <div class="flex items-center gap-2">
-                      ${note.is_internal ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">INTERNAL IT WORK NOTE</span>' : ''}
+                      ${note.is_internal ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">INTERNAL SOC NOTE</span>' : ''}
                       <span class="text-slate-500 font-mono">${new Date(note.created_at).toLocaleTimeString()}</span>
                     </div>
                   </div>
@@ -623,12 +872,12 @@ async function openTicketDetailModal(ticketId) {
 
           <!-- Add Note Form -->
           <div class="pt-2">
-            <textarea id="modal-note-input" rows="3" placeholder="Compose update or resolution notes..." class="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-blue-500 resize-none"></textarea>
+            <textarea id="modal-note-input" rows="3" placeholder="Compose update, investigation findings, or resolution notes..." class="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-blue-500 resize-none"></textarea>
             <div class="flex items-center justify-between mt-2">
               <label class="flex items-center gap-2 text-xs text-slate-300 ${!canAddInternalNote ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}">
                 <input type="checkbox" id="modal-internal-note-toggle" class="rounded bg-slate-900 border-slate-700 text-amber-500 focus:ring-0" ${!canAddInternalNote ? 'disabled' : ''}>
                 <span class="flex items-center gap-1 font-medium">
-                  <i data-lucide="lock" class="w-3.5 h-3.5 text-amber-400"></i> Internal Note (Hidden from employees)
+                  <i data-lucide="lock" class="w-3.5 h-3.5 text-amber-400"></i> Internal Note (Hidden from standard employees)
                 </span>
               </label>
 
@@ -645,9 +894,10 @@ async function openTicketDetailModal(ticketId) {
             <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Ticket Metadata</div>
             <div class="text-xs space-y-2">
               <div class="flex justify-between"><span class="text-slate-500">Requester:</span> <span class="font-medium text-slate-300 truncate max-w-[140px]" title="${CyberSecurity.sanitizeHTML(ticket.created_by)}">${CyberSecurity.sanitizeHTML(ticket.created_by)}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">Department:</span> <span class="font-medium text-slate-300">${CyberSecurity.sanitizeHTML(ticket.department || 'Operations')}</span></div>
               <div class="flex justify-between"><span class="text-slate-500">Category:</span> <span class="font-medium text-slate-300">${CyberSecurity.sanitizeHTML(ticket.category)}</span></div>
               <div class="flex justify-between"><span class="text-slate-500">Asset Tag:</span> <span class="font-mono text-cyan-300">${CyberSecurity.sanitizeHTML(ticket.asset_tag)}</span></div>
-              <div class="flex justify-between"><span class="text-slate-500">Department:</span> <span class="font-medium text-slate-300">${CyberSecurity.sanitizeHTML(ticket.department || 'IT Operations')}</span></div>
+              <div class="flex justify-between"><span class="text-slate-500">Assigned:</span> <span class="text-slate-300">${CyberSecurity.sanitizeHTML(ticket.assigned_to || 'Unassigned')}</span></div>
               <div class="flex justify-between"><span class="text-slate-500">Created:</span> <span class="text-slate-400 font-mono">${new Date(ticket.created_at).toLocaleDateString()}</span></div>
             </div>
           </div>
@@ -668,12 +918,12 @@ async function openTicketDetailModal(ticketId) {
 
               <!-- Quick Action Response Templates -->
               <div class="pt-2 border-t border-slate-800 space-y-1.5">
-                <div class="text-[10px] uppercase text-slate-500 font-semibold">Quick Macro Templates:</div>
+                <div class="text-[10px] uppercase text-slate-500 font-semibold">Macro Quick Actions:</div>
                 <button type="button" data-macro="Identity verified via corporate directory. Credentials regenerated." class="macro-template-btn w-full text-left text-[11px] p-1.5 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 transition truncate">
                   ⚡ Identity Verified & Credentials Reset
                 </button>
-                <button type="button" data-macro="Device isolated from local network segment. Forensic memory capture initiated." class="macro-template-btn w-full text-left text-[11px] p-1.5 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 transition truncate">
-                  ⚡ Network Containment Protocol
+                <button type="button" data-macro="Asset tagged for quarantine. Diagnostic memory snapshot extracted." class="macro-template-btn w-full text-left text-[11px] p-1.5 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 transition truncate">
+                  ⚡ Quarantine & Memory Dump
                 </button>
               </div>
             </div>
@@ -682,7 +932,7 @@ async function openTicketDetailModal(ticketId) {
       </div>
     `;
 
-    // Bind clean event listeners inside modal
+    // Attach event listeners inside modal
     const closeBtn = document.getElementById('modal-close-btn');
     if (closeBtn) closeBtn.addEventListener('click', closeTicketDetailModal);
 
@@ -735,7 +985,7 @@ async function submitModalNote(ticketId) {
       })
     });
 
-    showToast('Note successfully appended.', 'success');
+    showToast('Note successfully recorded.', 'success');
     input.value = '';
     await openTicketDetailModal(ticketId);
     await loadData();
@@ -760,7 +1010,7 @@ async function updateTicketStatusFromModal(ticketId, newStatus) {
 }
 
 // -----------------------------------------------------------------------------
-// Ticket Creation Form & Asset Tag Regex Live Validation
+// Ticket Creation Form & Asset Tag Regex Validation
 // -----------------------------------------------------------------------------
 function setupCreationForm() {
   const assetInput = document.getElementById('ticket-asset-tag');
@@ -901,6 +1151,7 @@ async function handleTicketSubmit(e) {
   const title = document.getElementById('ticket-title').value.trim();
   const category = document.getElementById('ticket-category').value;
   const priority = document.getElementById('ticket-priority').value;
+  const department = document.getElementById('ticket-dept').value;
   const asset_tag = document.getElementById('ticket-asset-tag').value.trim();
   const description = document.getElementById('ticket-desc').value.trim();
 
@@ -916,6 +1167,7 @@ async function handleTicketSubmit(e) {
       title,
       category,
       priority,
+      department,
       asset_tag,
       description,
       attachments: state.stagedAttachments
@@ -926,7 +1178,7 @@ async function handleTicketSubmit(e) {
       body: JSON.stringify(payload)
     });
 
-    showToast(`Ticket ${res.data.ticket_number} successfully registered!`, 'success');
+    showToast(`Ticket ${res.data.ticket_number} created and assigned to ${res.data.department} queue!`, 'success');
 
     // Reset Form
     e.target.reset();
@@ -943,7 +1195,7 @@ async function handleTicketSubmit(e) {
 }
 
 // -----------------------------------------------------------------------------
-// SIEM Audit Export (Authenticated Fetch)
+// SIEM Audit Export
 // -----------------------------------------------------------------------------
 async function exportAuditTrail(format = 'csv') {
   if (state.currentRole !== 'sec_admin') {
@@ -954,7 +1206,7 @@ async function exportAuditTrail(format = 'csv') {
   try {
     if (format === 'csv') {
       showToast('Generating and streaming SIEM CSV audit archive...', 'info');
-      const csvData = await apiFetch('/api/audit-logs?format=csv');
+      const csvData = await apiFetch('/api/audit-logs/export/csv');
       const blob = new Blob([csvData], { type: 'text/csv' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -979,7 +1231,7 @@ async function exportAuditTrail(format = 'csv') {
 }
 
 // -----------------------------------------------------------------------------
-// XSS Sanitization Simulator (Interactive Security Sandbox Demo)
+// OWASP XSS Sanitization Simulator
 // -----------------------------------------------------------------------------
 function testXSSSanitizer() {
   const inputEl = document.getElementById('xss-test-input');
@@ -997,25 +1249,77 @@ function testXSSSanitizer() {
 // -----------------------------------------------------------------------------
 // Event Listener Initialization (Zero Inline Handler Architecture)
 // -----------------------------------------------------------------------------
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  // Check persisted user session in localStorage
+  const savedUserJson = localStorage.getItem('cyberdesk_active_user');
+  if (savedUserJson) {
+    try {
+      const savedUser = JSON.parse(savedUserJson);
+      if (savedUser && savedUser.email && savedUser.role) {
+        state.currentUser = savedUser;
+        state.currentRole = savedUser.role;
+      }
+    } catch (e) {
+      console.warn('Failed to parse persisted user session.');
+    }
+  }
+
   setupCreationForm();
+  updateUserDisplay();
+  renderNavigationTabs();
+  updateDepartmentSelects();
 
-  // Desktop Role Switcher Buttons
-  document.querySelectorAll('.role-switcher-btn').forEach(btn => {
-    btn.addEventListener('click', () => switchRole(btn.dataset.role));
+  // Initialize Persona Switcher & Login Modal
+  const openLoginModalBtn = document.getElementById('open-login-modal-btn');
+  const closeLoginModalBtn = document.getElementById('close-login-modal-btn');
+  const loginModal = document.getElementById('login-modal');
+
+  if (openLoginModalBtn && loginModal) {
+    openLoginModalBtn.addEventListener('click', () => {
+      loginModal.classList.remove('hidden');
+      renderLoginPersonas();
+    });
+  }
+
+  if (closeLoginModalBtn && loginModal) {
+    closeLoginModalBtn.addEventListener('click', () => {
+      loginModal.classList.add('hidden');
+    });
+  }
+
+  // Persona Modal Tabs
+  document.querySelectorAll('.login-tier-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.login-tier-tab').forEach(b => {
+        b.className = 'login-tier-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700';
+      });
+      btn.className = 'login-tier-tab px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white';
+      state.activeLoginTab = btn.dataset.loginTab;
+      renderLoginPersonas();
+    });
   });
 
-  // Mobile Role Switcher Buttons
-  document.querySelectorAll('.mobile-role-btn').forEach(btn => {
-    btn.addEventListener('click', () => switchRole(btn.dataset.mobileRole));
-  });
+  // Persona Modal Department Filter
+  const loginDeptSelect = document.getElementById('login-dept-select');
+  if (loginDeptSelect) {
+    loginDeptSelect.addEventListener('change', (e) => {
+      state.loginDeptFilter = e.target.value;
+      renderLoginPersonas();
+    });
+  }
 
-  // Navigation Tabs
-  document.querySelectorAll('.nav-tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => setTab(btn.dataset.tab));
-  });
+  // Persona Selection Event Delegation
+  const personasGrid = document.getElementById('login-personas-grid');
+  if (personasGrid) {
+    personasGrid.addEventListener('click', (e) => {
+      const card = e.target.closest('.persona-card');
+      if (card && card.dataset.personaEmail) {
+        selectPersona(card.dataset.personaEmail);
+      }
+    });
+  }
 
-  // Create Ticket CTA Button (Tickets view)
+  // Tickets Create CTA Button
   const createCta = document.getElementById('tickets-create-cta-btn');
   if (createCta) createCta.addEventListener('click', () => setTab('create'));
 
@@ -1058,11 +1362,19 @@ document.addEventListener('DOMContentLoaded', () => {
     xssInput.addEventListener('input', testXSSSanitizer);
   }
 
-  // Ticket Search & Filter Listeners
+  // Ticket Filters Listeners
   const ticketSearch = document.getElementById('ticket-search-input');
   if (ticketSearch) {
     ticketSearch.addEventListener('input', (e) => {
       state.ticketFilters.search = e.target.value.trim();
+      fetchTickets();
+    });
+  }
+
+  const deptFilter = document.getElementById('ticket-dept-filter');
+  if (deptFilter) {
+    deptFilter.addEventListener('change', (e) => {
+      state.ticketFilters.department = e.target.value;
       fetchTickets();
     });
   }
@@ -1139,10 +1451,11 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Modal Backdrop Click Dismiss
+  // Backdrop Modal Dismiss
   window.addEventListener('click', (e) => {
     const ticketModal = document.getElementById('ticket-modal');
     if (e.target === ticketModal) closeTicketDetailModal();
+    if (e.target === loginModal) loginModal.classList.add('hidden');
     if (e.target === xssModal) xssModal.classList.add('hidden');
   });
 
@@ -1150,12 +1463,22 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeTicketDetailModal();
+      if (loginModal) loginModal.classList.add('hidden');
       if (xssModal) xssModal.classList.add('hidden');
     }
   });
 
-  // Initialize UI & load data
-  updateNavigationVisibility();
-  loadData();
+  // Fetch directory and initialize data
+  await fetchDirectory();
+  await loadData();
+
+  // If accessed directly at /login or #login, trigger modal immediately
+  if (window.location.pathname === '/login' || window.location.hash === '#login') {
+    if (loginModal) {
+      loginModal.classList.remove('hidden');
+      renderLoginPersonas();
+    }
+  }
+
   if (window.lucide) lucide.createIcons();
 });

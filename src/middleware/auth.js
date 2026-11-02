@@ -1,41 +1,75 @@
 // =============================================================================
-// CyberDesk Enterprise - RBAC Authentication & Role Context Middleware
+// CyberDesk Enterprise - Granular RBAC & Departmental Security Middleware
 // =============================================================================
 
 const db = require('../config/supabase');
+const { USER_DIRECTORY, findUserByEmail, ROLES } = require('../data/users');
 
-const VALID_ROLES = ['employee', 'it_agent', 'sec_admin'];
+const VALID_ROLES = [ROLES.EMPLOYEE, ROLES.TEAM_LEAD, ROLES.IT_SUPPORT, ROLES.SEC_ADMIN];
 
 /**
- * Extracts identity and RBAC role from request headers
- * Supports simulated header authentication (for UI role switching) or JWT
+ * Extracts identity, department, and RBAC role from request headers or auth session
  */
 const authenticateContext = (req, res, next) => {
-  const roleHeader = (req.headers['x-user-role'] || 'employee').toLowerCase().trim();
-  const emailHeader = (req.headers['x-user-email'] || 'jane.employee@cyberdesk.internal').toLowerCase().trim();
+  // Support custom headers or Authorization Bearer header
+  let emailHeader = (req.headers['x-user-email'] || '').toLowerCase().trim();
+  let roleHeader = (req.headers['x-user-role'] || '').toLowerCase().trim();
+  const deptHeader = req.headers['x-department'] || req.headers['x-user-department'];
 
-  // Validate or normalize role
-  const role = VALID_ROLES.includes(roleHeader) ? roleHeader : 'employee';
+  const authHeader = req.headers['authorization'];
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (token.includes('@')) {
+      emailHeader = token.toLowerCase();
+    }
+  }
 
-  req.user = {
-    role,
-    email: emailHeader,
-    ip: req.ip || req.connection.remoteAddress || '127.0.0.1',
-    userAgent: req.headers['user-agent'] || 'Unknown'
-  };
+  // Fallback default persona if unauthenticated
+  if (!emailHeader) {
+    emailHeader = 'finance.user@cyberdesk.internal';
+  }
 
+  // Lookup in master enterprise directory
+  const matchedUser = findUserByEmail(emailHeader);
+
+  let userContext;
+  if (matchedUser) {
+    userContext = {
+      id: matchedUser.id,
+      name: matchedUser.name,
+      email: matchedUser.email,
+      department: deptHeader || matchedUser.department,
+      role: (roleHeader && VALID_ROLES.includes(roleHeader)) ? roleHeader : matchedUser.role,
+      title: matchedUser.title,
+      ip: req.ip || req.connection.remoteAddress || '127.0.0.1',
+      userAgent: req.headers['user-agent'] || 'Unknown'
+    };
+  } else {
+    // If role explicitly passed and valid, accept simulated role, else default to employee
+    const role = VALID_ROLES.includes(roleHeader) ? roleHeader : ROLES.EMPLOYEE;
+    userContext = {
+      id: `user-${Date.now().toString().slice(-4)}`,
+      name: emailHeader.split('@')[0].replace('.', ' ').toUpperCase(),
+      email: emailHeader,
+      department: deptHeader || 'Finance',
+      role: role,
+      title: 'Enterprise Personnel',
+      ip: req.ip || req.connection.remoteAddress || '127.0.0.1',
+      userAgent: req.headers['user-agent'] || 'Unknown'
+    };
+  }
+
+  req.user = userContext;
   next();
 };
 
 /**
- * RBAC Authorization Guard
- * Ensures only authorized roles can invoke sensitive operational endpoints.
- * Automatically logs unauthorized access attempts to the SIEM audit log.
+ * Granular RBAC Role Guard
+ * Enforces role tier permissions and logs security events upon unauthorized escalation
  */
 const requireRole = (...allowedRoles) => {
   return async (req, res, next) => {
     if (!req.user || !allowedRoles.includes(req.user.role)) {
-      // Record SIEM Security Alert
       try {
         await db.addAuditLog({
           action: 'UNAUTHORIZED_ACCESS_ATTEMPT',
@@ -47,12 +81,14 @@ const requireRole = (...allowedRoles) => {
           user_agent: req.user ? req.user.userAgent : req.headers['user-agent'],
           details: {
             required_roles: allowedRoles,
+            assigned_role: req.user ? req.user.role : 'none',
+            department: req.user ? req.user.department : 'unknown',
             method: req.method,
             endpoint: req.originalUrl
           }
         });
       } catch (err) {
-        console.error('[AUDIT ERROR]', err);
+        console.error('[AUDIT WRITE ERROR]', err.message);
       }
 
       return res.status(403).json({
@@ -67,9 +103,58 @@ const requireRole = (...allowedRoles) => {
   };
 };
 
+/**
+ * Departmental Boundary Guard
+ * Employees and Team Leads can only query/interact within their designated department,
+ * while IT Support and SecAdmin hold global cross-departmental clearance.
+ */
+const requireDepartmentAccess = (targetDepartmentExtractor) => {
+  return async (req, res, next) => {
+    const userRole = req.user ? req.user.role : '';
+    const userDept = req.user ? req.user.department : '';
+
+    // Global support and security bypass departmental boundaries
+    if (userRole === ROLES.IT_SUPPORT || userRole === ROLES.SEC_ADMIN) {
+      return next();
+    }
+
+    const targetDept = typeof targetDepartmentExtractor === 'function'
+      ? targetDepartmentExtractor(req)
+      : (req.params.department || req.body.department || req.query.department);
+
+    if (targetDept && targetDept.toLowerCase() !== userDept.toLowerCase()) {
+      try {
+        await db.addAuditLog({
+          action: 'DEPARTMENT_BOUNDARY_BREACH_ATTEMPT',
+          resource_type: 'department',
+          resource_id: targetDept,
+          actor_email: req.user.email,
+          actor_role: req.user.role,
+          ip_address: req.user.ip,
+          user_agent: req.user.userAgent,
+          details: {
+            user_department: userDept,
+            attempted_department: targetDept,
+            endpoint: req.originalUrl
+          }
+        });
+      } catch (_) {}
+
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden',
+        message: `Departmental Isolation Violation: User in '${userDept}' cannot access records in '${targetDept}'.`,
+        code: 'DEPARTMENT_ISOLATION_ENFORCED'
+      });
+    }
+
+    next();
+  };
+};
+
 module.exports = {
   authenticateContext,
   requireRole,
+  requireDepartmentAccess,
   VALID_ROLES
 };
-

@@ -1,11 +1,13 @@
 // =============================================================================
 // CyberDesk Enterprise - SIEM Audit Logs REST API & Export Controller
+// Strictly Restricted to Global SecAdmin Role (Zero-Breach Compliance)
 // =============================================================================
 
 const express = require('express');
 const router = express.Router();
 const db = require('../config/supabase');
 const { requireRole } = require('../middleware/auth');
+const { ROLES } = require('../data/users');
 
 /**
  * Convert JSON array of audit entries into standard RFC 4180 CSV
@@ -43,9 +45,9 @@ function convertToCSV(data) {
 /**
  * GET /api/audit-logs
  * SIEM Immutable Audit Trail query endpoint
- * Restricted strictly to: SecAdmin
+ * Strictly restricted to: SecAdmin
  */
-router.get('/', requireRole('sec_admin'), async (req, res, next) => {
+router.get('/', requireRole(ROLES.SEC_ADMIN), async (req, res, next) => {
   try {
     const { action, search, limit, format } = req.query;
     const { role } = req.user;
@@ -57,7 +59,6 @@ router.get('/', requireRole('sec_admin'), async (req, res, next) => {
       limit: limit ? parseInt(limit, 10) : 100
     });
 
-    // Check for CSV export request
     if (format === 'csv') {
       const csv = convertToCSV(logs);
       res.setHeader('Content-Type', 'text/csv');
@@ -79,8 +80,36 @@ router.get('/', requireRole('sec_admin'), async (req, res, next) => {
 });
 
 /**
- * GET /api/stats
- * Telemetry endpoint providing ticket metrics and SOC health
+ * GET /api/audit-logs/export/csv
+ * Dedicated endpoint for streaming SIEM audit CSV archive
+ */
+router.get('/export/csv', requireRole(ROLES.SEC_ADMIN), async (req, res, next) => {
+  try {
+    const { action, search, limit } = req.query;
+    const { role } = req.user;
+
+    const logs = await db.getAuditLogs({
+      role,
+      action,
+      search,
+      limit: limit ? parseInt(limit, 10) : 500
+    });
+
+    const csv = convertToCSV(logs);
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="cyberdesk_siem_audit_${Date.now()}.csv"`
+    );
+    return res.status(200).send(csv);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/audit-logs/stats/summary
+ * Telemetry endpoint providing enterprise metrics and SOC health
  */
 router.get('/stats/summary', async (req, res, next) => {
   try {
@@ -95,4 +124,3 @@ router.get('/stats/summary', async (req, res, next) => {
 });
 
 module.exports = router;
-

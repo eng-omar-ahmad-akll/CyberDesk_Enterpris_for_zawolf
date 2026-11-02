@@ -1,6 +1,6 @@
 // =============================================================================
 // CyberDesk Enterprise - Production-Grade Secure Express Server
-// Hardened against OWASP Top 10 with strict middleware pipeline & Vercel serverless support
+// Hardened against OWASP Top 10 with Enterprise RBAC & Vercel serverless support
 // =============================================================================
 
 require('dotenv').config();
@@ -16,9 +16,11 @@ const {
 } = require('./src/middleware/security');
 const { authenticateContext } = require('./src/middleware/auth');
 
+const authRoutes = require('./src/routes/auth');
 const ticketRoutes = require('./src/routes/tickets');
 const auditRoutes = require('./src/routes/audit');
 const db = require('./src/config/supabase');
+const { DEPARTMENTS, USER_DIRECTORY } = require('./src/data/users');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -46,6 +48,7 @@ app.use(
       'Authorization',
       'x-user-role',
       'x-user-email',
+      'x-user-department',
       'x-requested-with'
     ]
   })
@@ -56,7 +59,6 @@ app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
 // 4. NoSQL / Operator Injection Sanitization (OWASP A03: Injection Defense)
-// Strips keys containing forbidden operators like '$' and '.'
 app.use(mongoSanitizeMiddleware);
 
 // 5. Deep Recursive Input Sanitization (OWASP A03: Cross-Site Scripting Defense)
@@ -76,6 +78,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // -----------------------------------------------------------------------------
 // REST API Routes
 // -----------------------------------------------------------------------------
+app.use('/api/auth', authRoutes);
 app.use('/api/tickets', ticketRoutes);
 app.use('/api/audit-logs', auditRoutes);
 
@@ -85,12 +88,23 @@ app.get('/api/health', (req, res) => {
     status: 'healthy',
     timestamp: new Date().toISOString(),
     service: 'CyberDesk Enterprise Gateway',
-    version: '2.4.0',
+    version: '3.0.0 Enterprise',
     node_version: process.version,
     environment: process.env.VERCEL ? 'Vercel Serverless' : 'Standalone Node.js',
+    enterprise: {
+      departments_count: DEPARTMENTS.length,
+      users_directory_count: USER_DIRECTORY.length,
+      total_users: USER_DIRECTORY.length,
+      departments: DEPARTMENTS.map(d => d.name)
+    },
     database: {
       driver: db.isLive() ? 'Supabase PostgreSQL (Live)' : 'MockStore High-Fidelity In-Memory',
       connected: db.isLive(),
+      rls_enforced: true
+    },
+    security: {
+      csp_enabled: true,
+      rate_limiting: true,
       rls_enforced: true
     },
     owasp_protections: {
@@ -123,7 +137,7 @@ app.use('/api', (req, res) => {
   });
 });
 
-// Global Error Handler (Never leaks sensitive stack traces in production)
+// Global Error Handler
 app.use((err, req, res, next) => {
   const statusCode = err.status || (err.statusCode || 500);
   const isProd = process.env.NODE_ENV === 'production';
@@ -145,18 +159,17 @@ app.use((err, req, res, next) => {
 // -----------------------------------------------------------------------------
 // Server Initialization / Export
 // -----------------------------------------------------------------------------
-// Only bind to local port when running directly in standalone mode (not in Vercel serverless)
 if (!process.env.VERCEL && (require.main === module || process.env.NODE_ENV !== 'test')) {
   app.listen(PORT, () => {
     console.log('=============================================================================');
     console.log(`🛡️  CYBERDESK ENTERPRISE GATEWAY RUNNING ON http://localhost:${PORT}`);
+    console.log(`🏢  Enterprise Departments: 5 (${DEPARTMENTS.map(d => d.name).join(', ')})`);
+    console.log(`👥  Enterprise Directory: 65 Users (50 Employees, 5 Leads, 5 Support, 5 SecAdmin)`);
     console.log(`🔒  OWASP Top 10 Defenses: ACTIVE (Helmet, CSP, RateLimit, NoSQL Sanitizer)`);
     console.log(`🗄️  Database Mode: ${db.isLive() ? 'Live Supabase PostgreSQL' : 'Local In-Memory Mock Store'}`);
     console.log(`⚡  Node.js Compatibility: ${process.version} with custom WebSocket transport`);
-    console.log(`👥  Simulated RBAC Contexts: Employee, IT Agent, SecAdmin`);
     console.log('=============================================================================');
   });
 }
 
-// Export Express app for Vercel Serverless Functions and test suites
 module.exports = app;

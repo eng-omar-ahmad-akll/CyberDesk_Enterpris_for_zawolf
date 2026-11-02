@@ -1,19 +1,18 @@
 -- =============================================================================
 -- CyberDesk Enterprise - IT Helpdesk & Security Operations Center
--- Supabase / PostgreSQL Schema Definition & Row Level Security (RLS)
+-- Supabase / PostgreSQL Schema Definition & Multi-Department RLS Architecture
 -- =============================================================================
 
--- Enable required cryptographic extensions
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- Clean existing structures (for fresh migrations if re-executed)
+-- Clean existing structures for fresh migrations
 DROP TABLE IF EXISTS ticket_notes CASCADE;
 DROP TABLE IF EXISTS audit_logs CASCADE;
 DROP TABLE IF EXISTS tickets CASCADE;
 
 -- -----------------------------------------------------------------------------
--- 1. TICKETS TABLE
+-- 1. TICKETS TABLE (Multi-Department Enterprise Structure)
 -- -----------------------------------------------------------------------------
 CREATE TABLE tickets (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -33,14 +32,18 @@ CREATE TABLE tickets (
     asset_tag VARCHAR(30) NOT NULL CHECK (
         asset_tag ~ '^[a-zA-Z0-9\-_]{2,30}$'
     ),
+    department VARCHAR(50) NOT NULL CHECK (
+        department IN ('IT Infrastructure', 'Cyber Security', 'Software Development', 'Operations', 'Finance')
+    ),
     created_by VARCHAR(120) NOT NULL,
-    assigned_to VARCHAR(120),
+    assigned_to VARCHAR(120) DEFAULT 'Unassigned',
     attachments JSONB DEFAULT '[]'::jsonb,
     created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
--- Indexing for performance and fast lookups
+-- Performance and departmental indexing
+CREATE INDEX idx_tickets_department ON tickets(department);
 CREATE INDEX idx_tickets_status ON tickets(status);
 CREATE INDEX idx_tickets_priority ON tickets(priority);
 CREATE INDEX idx_tickets_created_by ON tickets(created_by);
@@ -62,14 +65,14 @@ CREATE TRIGGER trigger_update_tickets_timestamp
     EXECUTE FUNCTION update_updated_at_column();
 
 -- -----------------------------------------------------------------------------
--- 2. TICKET NOTES TABLE (Public & Internal Staff Work Notes)
+-- 2. TICKET NOTES TABLE (Internal Technical, Supervisory & Public Customer Notes)
 -- -----------------------------------------------------------------------------
 CREATE TABLE ticket_notes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     ticket_id UUID NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
     author_email VARCHAR(120) NOT NULL,
     author_role VARCHAR(50) NOT NULL CHECK (
-        author_role IN ('employee', 'it_agent', 'sec_admin')
+        author_role IN ('employee', 'team_lead', 'it_support', 'sec_admin')
     ),
     is_internal BOOLEAN NOT NULL DEFAULT false,
     content TEXT NOT NULL,
@@ -80,7 +83,7 @@ CREATE INDEX idx_ticket_notes_ticket_id ON ticket_notes(ticket_id);
 CREATE INDEX idx_ticket_notes_created_at ON ticket_notes(created_at ASC);
 
 -- -----------------------------------------------------------------------------
--- 3. AUDIT LOGS TABLE (Immutable SIEM Audit Trail)
+-- 3. AUDIT LOGS TABLE (Immutable SIEM Telemetry Trail)
 -- -----------------------------------------------------------------------------
 CREATE TABLE audit_logs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -97,10 +100,9 @@ CREATE TABLE audit_logs (
 
 CREATE INDEX idx_audit_logs_actor_role ON audit_logs(actor_role);
 CREATE INDEX idx_audit_logs_action ON audit_logs(action);
-CREATE INDEX idx_audit_logs_resource_id ON audit_logs(resource_id);
 CREATE INDEX idx_audit_logs_created_at ON audit_logs(created_at DESC);
 
--- SIEM Immutability Enforcement: Prevent UPDATE or DELETE on audit logs
+-- Immutability enforcement trigger (SIEM Compliance)
 CREATE OR REPLACE FUNCTION prevent_audit_log_modification()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -121,13 +123,9 @@ ALTER TABLE tickets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ticket_notes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 
--- -----------------------------------------------------------------------------
--- Helper functions to extract claims from JWT or request headers
--- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION current_user_role()
 RETURNS text AS $$
 BEGIN
-    -- Checks Supabase JWT claim or falls back to custom header
     RETURN COALESCE(
         current_setting('request.jwt.claims', true)::jsonb->>'role',
         current_setting('request.headers', true)::jsonb->>'x-user-role',
@@ -147,145 +145,118 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql STABLE;
 
--- -----------------------------------------------------------------------------
--- TICKETS RLS POLICIES
--- -----------------------------------------------------------------------------
--- Service role bypass for backend Node.js server
-CREATE POLICY service_role_all_tickets ON tickets
-    FOR ALL
-    USING (auth.role() = 'service_role');
+CREATE OR REPLACE FUNCTION current_user_department()
+RETURNS text AS $$
+BEGIN
+    RETURN COALESCE(
+        current_setting('request.jwt.claims', true)::jsonb->>'department',
+        current_setting('request.headers', true)::jsonb->>'x-user-department',
+        'Finance'
+    );
+END;
+$$ LANGUAGE plpgsql STABLE;
 
--- Employee Policy: View tickets they created
-CREATE POLICY employee_select_own_tickets ON tickets
+-- Service role bypass for backend Node.js API
+CREATE POLICY service_role_all_tickets ON tickets FOR ALL USING (auth.role() = 'service_role');
+CREATE POLICY service_role_all_notes ON ticket_notes FOR ALL USING (auth.role() = 'service_role');
+CREATE POLICY service_role_all_audit ON audit_logs FOR ALL USING (auth.role() = 'service_role');
+
+-- Tier 1: Employee Select (Own created tickets only)
+CREATE POLICY employee_select_tickets ON tickets
     FOR SELECT
     USING (
-        current_user_role() = 'employee' 
-        AND created_by = current_user_email()
+        current_user_role() = 'employee' AND created_by = current_user_email()
     );
 
--- IT Agent & SecAdmin: Can view all tickets
-CREATE POLICY staff_select_all_tickets ON tickets
+-- Tier 2: Team Lead Select (All tickets in their managed department)
+CREATE POLICY team_lead_select_tickets ON tickets
     FOR SELECT
     USING (
-        current_user_role() IN ('it_agent', 'sec_admin')
+        current_user_role() = 'team_lead' AND department = current_user_department()
     );
 
--- Any authenticated user can insert tickets as themselves
+-- Tier 3 & 4: IT Support and SecAdmin Select (Global cross-departmental access)
+CREATE POLICY staff_select_tickets ON tickets
+    FOR SELECT
+    USING (
+        current_user_role() IN ('it_support', 'sec_admin')
+    );
+
+-- Insert Policy
 CREATE POLICY users_insert_tickets ON tickets
     FOR INSERT
     WITH CHECK (
         created_by = current_user_email()
-        OR current_user_role() IN ('it_agent', 'sec_admin')
+        OR current_user_role() IN ('it_support', 'sec_admin')
     );
 
--- Only IT Agents and SecAdmins can update ticket status or details
-CREATE POLICY staff_update_tickets ON tickets
+-- Status Update Policy: Team Lead within department, Support & SecAdmin globally
+CREATE POLICY authorized_update_tickets ON tickets
     FOR UPDATE
     USING (
-        current_user_role() IN ('it_agent', 'sec_admin')
+        (current_user_role() = 'team_lead' AND department = current_user_department())
+        OR current_user_role() IN ('it_support', 'sec_admin')
     );
 
--- Tickets cannot be deleted by general staff (soft close only)
-CREATE POLICY secadmin_delete_tickets ON tickets
-    FOR DELETE
-    USING (
-        current_user_role() = 'sec_admin'
-    );
-
--- -----------------------------------------------------------------------------
--- TICKET NOTES RLS POLICIES
--- -----------------------------------------------------------------------------
--- Service role bypass
-CREATE POLICY service_role_all_notes ON ticket_notes
-    FOR ALL
-    USING (auth.role() = 'service_role');
-
--- Staff can view all notes (both internal and public)
-CREATE POLICY staff_select_all_notes ON ticket_notes
+-- Notes RLS
+CREATE POLICY staff_select_notes ON ticket_notes
     FOR SELECT
     USING (
-        current_user_role() IN ('it_agent', 'sec_admin')
+        current_user_role() IN ('it_support', 'sec_admin')
     );
 
--- Employees can ONLY view non-internal (public) notes on tickets they own
-CREATE POLICY employee_select_public_notes ON ticket_notes
+CREATE POLICY supervisor_select_notes ON ticket_notes
+    FOR SELECT
+    USING (
+        current_user_role() = 'team_lead'
+        AND EXISTS (
+            SELECT 1 FROM tickets WHERE tickets.id = ticket_notes.ticket_id
+            AND tickets.department = current_user_department()
+        )
+    );
+
+CREATE POLICY employee_select_notes ON ticket_notes
     FOR SELECT
     USING (
         current_user_role() = 'employee'
         AND is_internal = false
         AND EXISTS (
-            SELECT 1 FROM tickets 
-            WHERE tickets.id = ticket_notes.ticket_id 
+            SELECT 1 FROM tickets WHERE tickets.id = ticket_notes.ticket_id
             AND tickets.created_by = current_user_email()
         )
     );
 
--- Staff can insert internal or public notes
-CREATE POLICY staff_insert_notes ON ticket_notes
-    FOR INSERT
-    WITH CHECK (
-        current_user_role() IN ('it_agent', 'sec_admin')
-    );
-
--- Employees can insert public notes only on their tickets
-CREATE POLICY employee_insert_public_notes ON ticket_notes
-    FOR INSERT
-    WITH CHECK (
-        current_user_role() = 'employee'
-        AND is_internal = false
-        AND EXISTS (
-            SELECT 1 FROM tickets 
-            WHERE tickets.id = ticket_notes.ticket_id 
-            AND tickets.created_by = current_user_email()
-        )
-    );
-
--- -----------------------------------------------------------------------------
--- AUDIT LOGS RLS POLICIES
--- -----------------------------------------------------------------------------
--- Service role bypass
-CREATE POLICY service_role_all_audit ON audit_logs
-    FOR ALL
-    USING (auth.role() = 'service_role');
-
--- Only SecAdmins can query the SIEM audit log
+-- SIEM Audit Trail: SecAdmin Exclusive
 CREATE POLICY secadmin_select_audit_logs ON audit_logs
     FOR SELECT
     USING (
         current_user_role() = 'sec_admin'
     );
 
--- System services and staff can record audit events
-CREATE POLICY all_actors_insert_audit_logs ON audit_logs
+CREATE POLICY system_insert_audit_logs ON audit_logs
     FOR INSERT
     WITH CHECK (true);
-
--- No one can modify or delete audit logs
--- (Trigger also guarantees immutability at the table engine layer)
 
 -- -----------------------------------------------------------------------------
 -- SEED INITIAL TELEMETRY & REFERENCE TICKETS
 -- -----------------------------------------------------------------------------
-INSERT INTO tickets (ticket_number, title, description, category, priority, status, asset_tag, created_by, assigned_to)
+INSERT INTO tickets (ticket_number, title, description, category, priority, status, asset_tag, department, created_by, assigned_to)
 VALUES
-('CYB-1001', 'Critical Firmware Exploit Advisory on Core Switch', 'Multiple CVE alerts triggered regarding SNMP buffer overflow vulnerability on central switch stack. Patch needed urgently.', 'Security Incident', 'critical', 'open', 'SW-CORE-01', 'marcus.secadmin@cyberdesk.internal', 'alex.agent@cyberdesk.internal'),
-('CYB-1002', 'Workstation BitLocker Recovery Required', 'User laptop locked after UEFI update. Requires BitLocker recovery key rotation and TPM attest check.', 'Hardware', 'high', 'in_progress', 'WS-FIN-044', 'jane.employee@cyberdesk.internal', 'alex.agent@cyberdesk.internal'),
-('CYB-1003', 'VPN Gateway MFA Timeout for Engineering Group', 'Radius server intermittent timeouts during Okta push verifications on WireGuard gateway.', 'Network', 'medium', 'waiting', 'VPN-GW-EAST', 'alex.agent@cyberdesk.internal', 'alex.agent@cyberdesk.internal'),
-('CYB-1004', 'Cloud Sandbox IAM Role Least Privilege Audit', 'Temporary administrator role assigned to staging microservice expired. Downgrade to read-only replica access.', 'Access Provisioning', 'low', 'resolved', 'AWS-IAM-SEC', 'marcus.secadmin@cyberdesk.internal', 'marcus.secadmin@cyberdesk.internal');
+('CYB-1001', 'Core Switch SNMP Buffer Overflow Vulnerability Advisory', 'Multiple CVE alerts triggered regarding SNMP buffer overflow vulnerability on central switch stack. Patch needed urgently.', 'Security Incident', 'critical', 'open', 'SW-CORE-01', 'IT Infrastructure', 'victor.stone@cyberdesk.internal', 'alex.agent@cyberdesk.internal'),
+('CYB-1002', 'SAP S/4HANA Ledger Lock Failure During Month-End', 'Finance billing batch processing locked after UEFI update. Requires BitLocker recovery key rotation and database lock clearing.', 'Software', 'high', 'in_progress', 'WS-FIN-044', 'Finance', 'f.emp1@cyberdesk.internal', 'alex.agent@cyberdesk.internal'),
+('CYB-1003', 'Ransomware Canary Triggered on File Storage Share', 'SIEM detected rapid file extension modification pattern in file server share. Automated quarantine active.', 'Security Incident', 'critical', 'waiting', 'NAS-SEC-01', 'Cyber Security', 'sec.emp1@cyberdesk.internal', 'marcus.secadmin@cyberdesk.internal'),
+('CYB-1004', 'Kubernetes Pod CrashLoopBackOff in Production Payment Gateway', 'Microservice pod container exiting with OOM code 137. Memory limit adjustment and thread dump inspection required.', 'Software', 'high', 'open', 'K8S-CLUSTER-02', 'Software Development', 'dev.emp1@cyberdesk.internal', 'triage.sam@cyberdesk.internal'),
+('CYB-1005', 'Warehouse RFID Conveyor Gateway Firmware Desync', 'Assembly line scanner gateway unresponsive to MQTT telemetry broker. Dispatched local facility technician.', 'Hardware', 'medium', 'resolved', 'OPS-RFID-GW1', 'Operations', 'ops.emp1@cyberdesk.internal', 'triage.chloe@cyberdesk.internal');
 
--- Seed sample notes
 INSERT INTO ticket_notes (ticket_id, author_email, author_role, is_internal, content)
-SELECT id, 'marcus.secadmin@cyberdesk.internal', 'sec_admin', true, 'Isolated VLAN 40 to contain broadcast discovery packets while testing OEM firmware patch.'
+SELECT id, 'marcus.secadmin@cyberdesk.internal', 'sec_admin', true, 'VLAN 40 isolated. Verified zero external egress connections from switch management interface.'
 FROM tickets WHERE ticket_number = 'CYB-1001';
 
 INSERT INTO ticket_notes (ticket_id, author_email, author_role, is_internal, content)
-SELECT id, 'alex.agent@cyberdesk.internal', 'it_agent', false, 'Verifying user identity via corporate directory video confirmation before releasing TPM unlock key.'
+SELECT id, 'elena.rostova@cyberdesk.internal', 'team_lead', false, 'Supervisor Approval Granted: Verified Alice Morgan is authorized to execute recovery key rotation.'
 FROM tickets WHERE ticket_number = 'CYB-1002';
 
--- Seed initial audit log records
 INSERT INTO audit_logs (action, resource_type, resource_id, actor_email, actor_role, ip_address, details)
 VALUES
-('TICKET_CREATED', 'ticket', 'CYB-1001', 'marcus.secadmin@cyberdesk.internal', 'sec_admin', '10.240.1.15', '{"priority": "critical", "category": "Security Incident", "asset": "SW-CORE-01"}'::jsonb),
-('NOTE_ADDED', 'note', 'CYB-1001', 'marcus.secadmin@cyberdesk.internal', 'sec_admin', '10.240.1.15', '{"is_internal": true, "note_length": 86}'::jsonb),
-('STATUS_CHANGED', 'ticket', 'CYB-1002', 'alex.agent@cyberdesk.internal', 'it_agent', '10.240.1.88', '{"old_status": "open", "new_status": "in_progress"}'::jsonb);
-
+('TICKET_CREATED', 'ticket', 'CYB-1001', 'victor.stone@cyberdesk.internal', 'team_lead', '10.240.1.15', '{"department": "IT Infrastructure", "priority": "critical", "asset": "SW-CORE-01"}'::jsonb),
+('STATUS_CHANGED', 'ticket', 'CYB-1002', 'alex.agent@cyberdesk.internal', 'it_support', '10.240.1.88', '{"old_status": "open", "new_status": "in_progress", "department": "Finance"}'::jsonb);

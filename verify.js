@@ -388,6 +388,19 @@ setTimeout(async () => {
     assert(strippedTicketsRes.status === 200, `/tickets fallback endpoint returns 200 OK (Got ${strippedTicketsRes.status})`);
     assert(typeof strippedTicketsRes.body?.count === 'number', '/tickets returns ticket count');
 
+    // Vercel Serverless Function entry point rewrite simulation (x-matched-path recovery)
+    const vercelRewriteRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/index.js',
+      method: 'GET',
+      headers: {
+        'x-matched-path': '/api/auth/directory'
+      }
+    });
+    assert(vercelRewriteRes.status === 200, `Vercel x-matched-path rewrite to /api/index.js recovers /api/auth/directory (Got ${vercelRewriteRes.status})`);
+    assert(vercelRewriteRes.body?.total_users === 65, 'Recovered route returns active directory');
+
     console.log('\n=============================================================================');
     console.log('🎉 ALL 9 ENTERPRISE RBAC, OWASP & VERCEL VERIFICATION TEST SUITES PASSED!');
     console.log('=============================================================================\n');

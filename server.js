@@ -37,6 +37,24 @@ app.set('trust proxy', 1);
 // Disable the X-Powered-By header to prevent technology fingerprinting (OWASP A05)
 app.disable('x-powered-by');
 
+// URL Normalization Middleware for Vercel Serverless Function Routing
+app.use((req, res, next) => {
+  // If Vercel edge rewrote request to the internal entry point (/api/index.js),
+  // recover the original client URL from Vercel edge routing headers
+  if (req.url && (req.url === '/api/index.js' || req.url.startsWith('/api/index.js'))) {
+    const rawPath =
+      req.headers['x-matched-path'] ||
+      req.headers['x-original-url'] ||
+      req.headers['x-forwarded-uri'];
+
+    if (rawPath && typeof rawPath === 'string' && !rawPath.startsWith('/api/index.js')) {
+      const queryIdx = req.url.indexOf('?');
+      req.url = rawPath + (queryIdx !== -1 && !rawPath.includes('?') ? req.url.slice(queryIdx) : '');
+    }
+  }
+  next();
+});
+
 // -----------------------------------------------------------------------------
 // OWASP Top 10 Defense Middleware Pipeline (Strictly Ordered)
 // -----------------------------------------------------------------------------

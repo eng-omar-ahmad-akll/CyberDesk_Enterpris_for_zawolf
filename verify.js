@@ -53,18 +53,28 @@ setTimeout(async () => {
     assert(health.body?.enterprise?.total_users === 65, 'Active directory contains 65 personnel');
     assert(health.body?.security?.csp_enabled === true, 'OWASP CSP security headers enabled');
 
+    // CSP directive validation for unpkg.com
+    const cspHeader = health.headers['content-security-policy'] || '';
+    assert(cspHeader.includes('https://unpkg.com'), 'CSP explicitly whitelists https://unpkg.com');
+    assert(cspHeader.includes('connect-src'), 'CSP includes connect-src directive');
+
     // -------------------------------------------------------------------------
-    // TEST 2: Active Directory Exploration (Explicit Department Accounts)
+    // TEST 2: Active Directory Exploration (Dual-Path & Explicit Accounts)
     // -------------------------------------------------------------------------
-    console.log('\n--- TEST 2: Active Directory Endpoint (/api/auth/directory) ---');
+    console.log('\n--- TEST 2: Active Directory Endpoint (/api/auth/directory & /auth/directory) ---');
     const dirRes = await request({ host: '127.0.0.1', port: 3000, path: '/api/auth/directory', method: 'GET' });
-    assert(dirRes.status === 200, `Directory returns 200 (Got ${dirRes.status})`);
+    assert(dirRes.status === 200, `Directory /api/auth/directory returns 200 (Got ${dirRes.status})`);
     assert(dirRes.body?.total_users === 65, 'Directory returns 65 total users');
     assert(dirRes.body?.data?.department_users?.length === 5, 'Directory provides 5 explicit Department Accounts');
     assert(dirRes.body?.data?.team_leads?.length === 5, 'Directory provides 5 Department Team Leaders');
     assert(dirRes.body?.data?.it_support?.length === 5, 'Directory provides 5 IT Support specialists');
     assert(dirRes.body?.data?.sec_admin?.length === 5, 'Directory provides 5 SecAdmin specialists');
     assert(Object.keys(dirRes.body?.data?.employees_by_dept || {}).length === 5, 'Employees grouped across 5 departments');
+
+    // Dual-Path test: Verify /auth/directory without /api prefix
+    const dirStrippedRes = await request({ host: '127.0.0.1', port: 3000, path: '/auth/directory', method: 'GET' });
+    assert(dirStrippedRes.status === 200, `Stripped path /auth/directory returns 200 OK (Got ${dirStrippedRes.status})`);
+    assert(dirStrippedRes.body?.total_users === 65, 'Stripped path returns directory data');
 
     // -------------------------------------------------------------------------
     // TEST 3: User Authentication & Login Simulation
@@ -82,6 +92,36 @@ setTimeout(async () => {
     assert(loginRes.body?.data?.user?.role === 'employee', 'User authenticated with employee role');
     assert(loginRes.body?.data?.user?.department === 'Finance', 'User assigned to Finance department');
     assert(loginRes.body?.data?.token.startsWith('Bearer'), 'Bearer authentication token issued');
+
+    // Dual-Path test: Verify GET /api/tickets and GET /tickets
+    console.log('\n--- TEST 3B: Dual-Path Query /api/tickets & /tickets ---');
+    const apiTicketsRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/tickets',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'employee',
+        'x-user-email': 'finance.user@cyberdesk.internal',
+        'x-department': 'Finance'
+      }
+    });
+    assert(apiTicketsRes.status === 200, `GET /api/tickets returns 200 OK (Got ${apiTicketsRes.status})`);
+    assert(Array.isArray(apiTicketsRes.body?.data), 'GET /api/tickets returns array of tickets');
+
+    const strippedTicketsDirectRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/tickets',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'employee',
+        'x-user-email': 'finance.user@cyberdesk.internal',
+        'x-department': 'Finance'
+      }
+    });
+    assert(strippedTicketsDirectRes.status === 200, `GET /tickets returns 200 OK (Got ${strippedTicketsDirectRes.status})`);
+    assert(Array.isArray(strippedTicketsDirectRes.body?.data), 'GET /tickets returns array of tickets');
 
     // -------------------------------------------------------------------------
     // TEST 4: Tier 1 (Department User) Ticket Creation with x-department Header

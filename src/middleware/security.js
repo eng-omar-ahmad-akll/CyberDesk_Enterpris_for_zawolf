@@ -47,17 +47,23 @@ const helmetMiddleware = helmet({
       styleSrc: [
         "'self'",
         "'unsafe-inline'",
-        'https://fonts.googleapis.com'
+        'https://fonts.googleapis.com',
+        'https://cdn.tailwindcss.com',
+        'https://unpkg.com'
       ],
       styleSrcElem: [
         "'self'",
         "'unsafe-inline'",
-        'https://fonts.googleapis.com'
+        'https://fonts.googleapis.com',
+        'https://cdn.tailwindcss.com',
+        'https://unpkg.com'
       ],
-      fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com', 'https://unpkg.com'],
       imgSrc: ["'self'", 'data:', 'https:'],
       connectSrc: [
         "'self'",
+        'https://unpkg.com',
+        'https://cdn.tailwindcss.com',
         'https://*.supabase.co',
         'wss://*.supabase.co'
       ],

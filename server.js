@@ -72,7 +72,7 @@ app.use(mongoSanitizeMiddleware);
 app.use(sanitizeBody);
 
 // -----------------------------------------------------------------------------
-// Unified REST API Router (Supports both /api prefix & Vercel stripped rewrites)
+// Unified REST API Router (Dual-Path Mounting for Standalone & Vercel Serverless)
 // -----------------------------------------------------------------------------
 const apiRouter = express.Router();
 
@@ -82,8 +82,8 @@ apiRouter.use(apiRateLimiter);
 // 7. Identity & RBAC Header Context Extraction (OWASP A01: Broken Access Control Defense)
 apiRouter.use(authenticateContext);
 
-// Health & Security Telemetry Probe
-apiRouter.get('/health', (req, res) => {
+// Health & Security Telemetry Probe Handler
+const healthHandler = (req, res) => {
   res.json({
     status: 'healthy',
     timestamp: new Date().toISOString(),
@@ -116,38 +116,25 @@ apiRouter.get('/health', (req, res) => {
       audit_immutability: true
     }
   });
-});
+};
 
-// Mount Sub-Controllers
+// Health Probe: both /health and /api/health
+apiRouter.get('/health', healthHandler);
+apiRouter.get('/api/health', healthHandler);
+
+// Mount Sub-Controllers with both direct and /api prefixed subpaths
 apiRouter.use('/auth', authRoutes);
+apiRouter.use('/api/auth', authRoutes);
+
 apiRouter.use('/tickets', ticketRoutes);
+apiRouter.use('/api/tickets', ticketRoutes);
+
 apiRouter.use('/audit-logs', auditRoutes);
+apiRouter.use('/api/audit-logs', auditRoutes);
 
-// API 404 Handler (Within API Router)
-apiRouter.use((req, res) => {
-  res.status(404).json({
-    success: false,
-    error: 'Not Found',
-    message: `API endpoint '${req.method} ${req.originalUrl || req.url}' does not exist on this gateway.`
-  });
-});
-
-// Primary mounting on /api
+// Dual-Path Mounting: Support both /api and root mounting for Vercel Serverless
 app.use('/api', apiRouter);
-
-// Secondary mounting directly on root for Vercel functions where /api prefix is stripped by router
-app.use((req, res, next) => {
-  if (
-    req.path === '/health' ||
-    req.path.startsWith('/health') ||
-    req.path.startsWith('/auth') ||
-    req.path.startsWith('/tickets') ||
-    req.path.startsWith('/audit-logs')
-  ) {
-    return apiRouter(req, res, next);
-  }
-  next();
-});
+app.use('/', apiRouter);
 
 // -----------------------------------------------------------------------------
 // Static Frontend Serving & Single-Page Application (SPA) Fallback
@@ -172,6 +159,15 @@ app.get('*', (req, res, next) => {
     return res.sendFile(indexPath);
   }
   next();
+});
+
+// Explicit API 404 Handler for any unmatched API endpoints
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    error: 'Not Found',
+    message: `API endpoint '${req.method} ${req.originalUrl || req.url}' does not exist on this gateway.`
+  });
 });
 
 // Global Error Handler

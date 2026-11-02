@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CyberDesk Enterprise | Secure IT Helpdesk & Ticketing</title>
+  
+  <!-- Tailwind CSS via CDN with Safe Configuration -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            cyber: {
+              950: '#030712',
+              900: '#0b0f19',
+              850: '#0f172a',
+              800: '#1e293b'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Custom Design System -->
+  <link rel="stylesheet" href="/css/custom.css">
+</head>
+<body class="bg-cyber-950 text-slate-100 min-h-screen flex flex-col antialiased selection:bg-blue-600 selection:text-white">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container"></div>
+
+  <!-- Top Navigation & Role Bar -->
+  <header class="border-b border-slate-800/80 bg-cyber-900/90 backdrop-blur-md sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      
+      <!-- Brand & Security Indicators -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-cyan-400 p-0.5 shadow-lg shadow-blue-500/20 flex items-center justify-center">
+          <div class="w-full h-full bg-cyber-950 rounded-[10px] flex items-center justify-center">
+            <i data-lucide="shield-check" class="w-5 h-5 text-cyan-400"></i>
+          </div>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base font-extrabold tracking-tight text-white font-mono">CyberDesk<span class="text-cyan-400">.Enterprise</span></h1>
+            <span class="px-1.5 py-0.5 text-[10px] font-bold rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-mono">v2.4 SEC</span>
+          </div>
+          <div class="flex items-center gap-2 text-[10px] text-slate-400 font-mono">
+            <span class="flex items-center gap-1 text-emerald-400"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-indicator"></span>OWASP Top 10 Guard</span>
+            <span>•</span>
+            <span class="text-cyan-400">PostgreSQL RLS Active</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: RBAC Role Switcher (Event listener bound, NO inline onclick) -->
+      <div class="hidden md:flex items-center gap-1.5 p-1 rounded-xl bg-slate-900/90 border border-slate-800/80">
+        <span class="text-[11px] font-semibold text-slate-400 px-2 uppercase tracking-wider font-mono">RBAC Switcher:</span>
+        <button id="role-btn-employee" data-role="employee" class="role-switcher-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white shadow-lg shadow-blue-600/30 flex items-center gap-1.5 transition">
+          <i data-lucide="user" class="w-3.5 h-3.5"></i> Employee
+        </button>
+        <button id="role-btn-it_agent" data-role="it_agent" class="role-switcher-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 flex items-center gap-1.5 transition">
+          <i data-lucide="wrench" class="w-3.5 h-3.5"></i> IT Agent
+        </button>
+        <button id="role-btn-sec_admin" data-role="sec_admin" class="role-switcher-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800/80 text-slate-300 hover:bg-slate-700/80 flex items-center gap-1.5 transition">
+          <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i> SecAdmin
+        </button>
+      </div>
+
+      <!-- Right: User Profile & Security Sandbox Trigger -->
+      <div class="flex items-center gap-3">
+        <button id="open-xss-lab-btn" class="px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-slate-300 flex items-center gap-1.5 transition" title="Test Client & Server Heuristic XSS Defense">
+          <i data-lucide="bug" class="w-3.5 h-3.5 text-amber-400"></i>
+          <span class="hidden sm:inline">XSS Defense Lab</span>
+        </button>
+
+        <div id="current-user-display" class="flex items-center gap-2 pl-2 border-l border-slate-800">
+          <!-- Dynamically populated by app.js -->
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Role Switcher Bar -->
+    <div class="md:hidden px-4 py-2 bg-slate-950 border-t border-slate-800 flex items-center justify-between">
+      <span class="text-[11px] text-slate-400 font-mono">Role:</span>
+      <div class="flex gap-1">
+        <button data-mobile-role="employee" class="mobile-role-btn px-2 py-1 text-xs rounded bg-slate-800 text-slate-200">Employee</button>
+        <button data-mobile-role="it_agent" class="mobile-role-btn px-2 py-1 text-xs rounded bg-slate-800 text-slate-200">IT Agent</button>
+        <button data-mobile-role="sec_admin" class="mobile-role-btn px-2 py-1 text-xs rounded bg-slate-800 text-slate-200">SecAdmin</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Secondary Role-Adaptive Navigation Bar -->
+  <div class="bg-cyber-900 border-b border-slate-800/60 sticky top-16 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between overflow-x-auto">
+      <nav class="flex space-x-1 py-1.5">
+        <!-- Employee Tabs -->
+        <div id="nav-employee" class="flex space-x-1">
+          <button id="nav-btn-tickets" data-tab="tickets" class="nav-tab-btn px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition text-blue-400 border-b-2 border-blue-500 bg-blue-500/10">
+            <i data-lucide="ticket" class="w-4 h-4"></i> Tickets
+          </button>
+          <button id="nav-btn-create" data-tab="create" class="nav-tab-btn px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition text-slate-400 border-transparent hover:text-slate-200">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i> New Incident / Request
+          </button>
+        </div>
+
+        <!-- IT Agent Tabs -->
+        <div id="nav-agent" class="flex space-x-1 hidden">
+          <button id="nav-btn-triage" data-tab="triage" class="nav-tab-btn px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition text-slate-400 border-transparent hover:text-slate-200">
+            <i data-lucide="layers" class="w-4 h-4"></i> IT Triage Queue
+          </button>
+        </div>
+
+        <!-- SecAdmin Tabs -->
+        <div id="nav-secadmin" class="flex space-x-1 hidden">
+          <button id="nav-btn-secadmin" data-tab="secadmin" class="nav-tab-btn px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition text-slate-400 border-transparent hover:text-slate-200">
+            <i data-lucide="activity" class="w-4 h-4"></i> SecOps SIEM & Telemetry
+          </button>
+        </div>
+      </nav>
+
+      <div class="text-xs text-slate-400 flex items-center gap-2 shrink-0 py-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+        <span class="font-mono text-[11px]">Gateway: 200 OK</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main View Container -->
+  <main id="view-container" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full">
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 1: TICKETS GRID / LIST (EMPLOYEE & GENERAL)                      -->
+    <!-- ===================================================================== -->
+    <section id="view-tickets" class="space-y-6">
+      
+      <!-- Top Actions & Search Filter Bar -->
+      <div class="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-bold text-white tracking-tight flex items-center gap-2">
+            <span>Support Tickets</span>
+            <span id="tickets-count" class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">0 Tickets</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">Role-scoped view enforced via PostgreSQL Row Level Security (RLS).</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <!-- Search Input -->
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-500 absolute left-3 top-2.5"></i>
+            <input type="text" id="ticket-search-input" placeholder="Search title, asset, id..." class="bg-slate-900 border border-slate-800 text-xs text-slate-200 pl-9 pr-3 py-2 rounded-xl focus:outline-none focus:border-blue-500 w-48 sm:w-64">
+          </div>
+
+          <!-- Status Filter -->
+          <select id="ticket-status-filter" class="bg-slate-900 border border-slate-800 text-xs text-slate-200 px-3 py-2 rounded-xl focus:outline-none focus:border-blue-500">
+            <option value="all">All Statuses</option>
+            <option value="open">Open</option>
+            <option value="in_progress">In Progress</option>
+            <option value="waiting">Waiting</option>
+            <option value="resolved">Resolved</option>
+            <option value="closed">Closed</option>
+          </select>
+
+          <!-- Priority Filter -->
+          <select id="ticket-priority-filter" class="bg-slate-900 border border-slate-800 text-xs text-slate-200 px-3 py-2 rounded-xl focus:outline-none focus:border-blue-500">
+            <option value="all">All Priorities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+
+          <!-- Create Ticket CTA Button -->
+          <button id="tickets-create-cta-btn" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-blue-600/30 transition">
+            <i data-lucide="plus" class="w-4 h-4"></i> New Ticket
+          </button>
+        </div>
+      </div>
+
+      <!-- Tickets Grid (Dynamic event delegation handles item clicks) -->
+      <div id="tickets-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <!-- Rendered by app.js -->
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 2: NEW TICKET CREATION PORTAL                                    -->
+    <!-- ===================================================================== -->
+    <section id="view-create" class="hidden max-w-3xl mx-auto space-y-6">
+      <div class="cyber-card p-6 sm:p-8 rounded-2xl">
+        <div class="border-b border-slate-800 pb-4 mb-6">
+          <div class="flex items-center gap-2 text-xs font-semibold text-blue-400 uppercase tracking-wider mb-1 font-mono">
+            <i data-lucide="shield" class="w-4 h-4"></i> Secure Ingestion Gate
+          </div>
+          <h2 class="text-xl font-bold text-white">Create Enterprise Support Ticket</h2>
+          <p class="text-xs text-slate-400 mt-1">Inputs are sanitized client-side & server-side. Asset tags strictly validated against corporate regex syntax.</p>
+        </div>
+
+        <form id="ticket-create-form" class="space-y-5">
+          <!-- Title -->
+          <div>
+            <label for="ticket-title" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+              Incident Summary / Title <span class="text-rose-400">*</span>
+            </label>
+            <input type="text" id="ticket-title" required minlength="5" maxlength="150" placeholder="e.g. Host firewall drop packets on port 443" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-blue-500">
+            <span class="text-[10px] text-slate-500 mt-1 block">5 to 150 characters. Subject to XSS encoding filters.</span>
+          </div>
+
+          <!-- Category & Priority -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="ticket-category" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                Category <span class="text-rose-400">*</span>
+              </label>
+              <select id="ticket-category" required class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-blue-500">
+                <option value="Hardware">Hardware</option>
+                <option value="Software">Software</option>
+                <option value="Network">Network</option>
+                <option value="Access Provisioning">Access Provisioning</option>
+                <option value="Security Incident">Security Incident</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="ticket-priority" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                Severity / Priority <span class="text-rose-400">*</span>
+              </label>
+              <select id="ticket-priority" required class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-blue-500">
+                <option value="low">Low (Standard Request)</option>
+                <option value="medium" selected>Medium (Operational Degradation)</option>
+                <option value="high">High (Service Impairment)</option>
+                <option value="critical">Critical (Outage or Breach Risk)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Strict Asset Tag Input with Live Regex Feedback -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="ticket-asset-tag" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                Asset Tag / Hardware ID <span class="text-rose-400">*</span>
+              </label>
+              <div class="flex items-center gap-1 text-[11px] text-slate-400">
+                <span>Examples:</span>
+                <button type="button" data-tag-suggestion="WS-FIN-044" class="tag-suggestion-btn text-cyan-400 hover:underline font-mono">WS-FIN-044</button>,
+                <button type="button" data-tag-suggestion="SW-CORE-01" class="tag-suggestion-btn text-cyan-400 hover:underline font-mono">SW-CORE-01</button>
+              </div>
+            </div>
+            
+            <div class="relative">
+              <input type="text" id="ticket-asset-tag" required placeholder="e.g. LAPTOP-SEC-992" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 font-mono focus:outline-none focus:border-blue-500">
+            </div>
+
+            <div id="asset-tag-feedback" class="text-[11px] mt-1.5 font-mono">
+              <span class="text-slate-500">Regex format: ^[a-zA-Z0-9\-_]{2,30}$</span>
+            </div>
+          </div>
+
+          <!-- Description -->
+          <div>
+            <label for="ticket-desc" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+              Detailed Technical Description <span class="text-rose-400">*</span>
+            </label>
+            <textarea id="ticket-desc" required rows="4" minlength="10" placeholder="Provide system logs, error traces, or diagnostic context..." class="w-full bg-slate-900 border border-slate-800 rounded-xl p-3.5 text-xs text-slate-100 placeholder-slate-600 focus:outline-none focus:border-blue-500"></textarea>
+          </div>
+
+          <!-- Multi-File Attachment Zone with Deep Validation -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+              Evidence Attachments <span class="text-[10px] text-slate-500 font-normal lowercase">(Max 3 files, 5MB each, .pdf, .png, .jpg, .txt, .log)</span>
+            </label>
+
+            <div id="file-drop-zone" class="border-2 border-dashed border-slate-800 hover:border-slate-700 bg-slate-900/40 rounded-xl p-5 text-center cursor-pointer transition">
+              <i data-lucide="upload-cloud" class="w-8 h-8 text-blue-400 mx-auto mb-2"></i>
+              <div class="text-xs text-slate-300 font-medium">Click to browse or drag and drop logs / screenshots</div>
+              <div class="text-[10px] text-slate-500 mt-1">Strict client-side MIME & extension inspection enforced</div>
+              <input type="file" id="file-upload-input" multiple accept=".pdf,.png,.jpg,.jpeg,.txt,.log" class="hidden">
+            </div>
+
+            <!-- Staged Validated Files -->
+            <div id="staged-files-list" class="mt-3 space-y-2">
+              <!-- Rendered by app.js -->
+            </div>
+          </div>
+
+          <!-- Actions -->
+          <div class="pt-4 border-t border-slate-800 flex items-center justify-end gap-3">
+            <button type="button" id="cancel-create-btn" class="px-4 py-2 text-xs font-semibold rounded-xl text-slate-400 hover:text-slate-200">
+              Cancel
+            </button>
+            <button type="submit" id="submit-ticket-btn" class="px-5 py-2.5 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30 flex items-center gap-1.5 transition">
+              <i data-lucide="send" class="w-4 h-4"></i> Submit Ticket
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 3: IT AGENT TRIAGE QUEUE                                         -->
+    <!-- ===================================================================== -->
+    <section id="view-triage" class="hidden space-y-6">
+      <div class="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-bold text-white tracking-tight flex items-center gap-2">
+            <span>IT Service Desk Triage Queue</span>
+            <span id="triage-count" class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">0</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-0.5">Direct state workflow modification, internal agent notes, and ticket assignment.</p>
+        </div>
+
+        <button id="refresh-triage-btn" class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-xs text-slate-300 flex items-center gap-1.5 transition">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh Queue
+        </button>
+      </div>
+
+      <div class="cyber-card rounded-2xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-900/80 border-b border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider font-mono">
+                <th class="py-3 px-4">Ticket</th>
+                <th class="py-3 px-4">Subject & Requester</th>
+                <th class="py-3 px-4">Category</th>
+                <th class="py-3 px-4">Asset Tag</th>
+                <th class="py-3 px-4">Priority</th>
+                <th class="py-3 px-4">State Transition</th>
+                <th class="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="triage-table-body" class="divide-y divide-slate-800/60">
+              <!-- Rendered by app.js (Event delegation handles select changes and button clicks) -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- VIEW 4: SECOPS SIEM & TELEMETRY DASHBOARD                             -->
+    <!-- ===================================================================== -->
+    <section id="view-secadmin" class="hidden space-y-6">
+      
+      <!-- Telemetry Cards -->
+      <div id="telemetry-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Rendered by app.js -->
+      </div>
+
+      <!-- SIEM Audit Trail Section -->
+      <div class="cyber-card p-6 rounded-2xl space-y-4">
+        <div class="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div>
+            <h3 class="text-base font-bold text-white flex items-center gap-2">
+              <i data-lucide="database" class="w-4 h-4 text-cyan-400"></i>
+              <span>Immutable SIEM Audit Trail</span>
+              <span id="audit-count" class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">0</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-0.5">PostgreSQL trigger enforces write-once immutability. Deletes and updates strictly rejected.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Filter by Action -->
+            <select id="audit-action-filter" class="bg-slate-900 border border-slate-800 text-xs text-slate-200 px-3 py-1.5 rounded-lg focus:outline-none focus:border-blue-500 font-mono">
+              <option value="all">All Actions</option>
+              <option value="TICKET_CREATED">TICKET_CREATED</option>
+              <option value="STATUS_CHANGED">STATUS_CHANGED</option>
+              <option value="NOTE_ADDED">NOTE_ADDED</option>
+              <option value="UNAUTHORIZED_ACCESS_ATTEMPT">UNAUTHORIZED_ACCESS_ATTEMPT</option>
+            </select>
+
+            <input type="text" id="audit-search-input" placeholder="Search actor, ip, action..." class="bg-slate-900 border border-slate-800 text-xs text-slate-200 px-3 py-1.5 rounded-lg focus:outline-none focus:border-blue-500 w-44">
+
+            <!-- Export Buttons (Event listener bound) -->
+            <button id="export-audit-csv-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-emerald-600/20 transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Export CSV
+            </button>
+            <button id="export-audit-json-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+              <i data-lucide="file-code" class="w-3.5 h-3.5"></i> Export JSON
+            </button>
+          </div>
+        </div>
+
+        <!-- Audit Table -->
+        <div class="overflow-x-auto rounded-xl border border-slate-800/80">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-900 border-b border-slate-800 text-[10px] font-semibold text-slate-400 uppercase tracking-wider font-mono">
+                <th class="py-2.5 px-3">Timestamp</th>
+                <th class="py-2.5 px-3">Action</th>
+                <th class="py-2.5 px-3">Resource Target</th>
+                <th class="py-2.5 px-3">Actor & Role</th>
+                <th class="py-2.5 px-3">Client IP</th>
+                <th class="py-2.5 px-3">Telemetry Payload</th>
+              </tr>
+            </thead>
+            <tbody id="audit-table-body" class="divide-y divide-slate-800/60">
+              <!-- Rendered by app.js -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL: TICKET INSPECTION & REPLY DRAWER                                -->
+  <!-- ======================================================================= -->
+  <div id="ticket-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="cyber-card w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl p-6 border-slate-700 shadow-2xl relative">
+      <div id="ticket-modal-content">
+        <!-- Rendered by app.js -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================= -->
+  <!-- MODAL: CLIENT-SIDE XSS HEURISTIC SANITIZER LAB                         -->
+  <!-- ======================================================================= -->
+  <div id="xss-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+    <div class="cyber-card w-full max-w-2xl rounded-2xl p-6 border-slate-700 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div class="flex items-center gap-2">
+          <i data-lucide="shield-alert" class="w-5 h-5 text-amber-400"></i>
+          <h3 class="text-base font-bold text-white">OWASP Defense Lab: Heuristic Sanitizer</h3>
+        </div>
+        <button id="close-xss-modal-btn" class="text-slate-400 hover:text-slate-200">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <p class="text-xs text-slate-400">
+        Test arbitrary malicious injection vectors below to verify how the <code class="text-cyan-400 font-mono">sanitizeHTML</code> engine strips execution vectors and neutralizes DOM payloads.
+      </p>
+
+      <div>
+        <label for="xss-test-input" class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1 font-mono">Input Attack Payload:</label>
+        <textarea id="xss-test-input" rows="3" class="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs text-slate-100 font-mono focus:outline-none focus:border-blue-500">&lt;script&gt;alert('pwned')&lt;/script&gt;&lt;img src=x onerror=alert(document.cookie)&gt; &lt;a href="javascript:alert(1)"&gt;Click Me&lt;/a&gt;</textarea>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+        <div class="p-3 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-[10px] font-bold text-rose-400 uppercase tracking-wider mb-1 font-mono">Raw Input:</div>
+          <pre id="xss-raw-preview" class="text-[11px] text-slate-400 font-mono break-all whitespace-pre-wrap">&lt;script&gt;alert('pwned')&lt;/script&gt;&lt;img src=x onerror=alert(document.cookie)&gt; &lt;a href="javascript:alert(1)"&gt;Click Me&lt;/a&gt;</pre>
+        </div>
+
+        <div class="p-3 rounded-xl bg-slate-900 border border-slate-800">
+          <div class="text-[10px] font-bold text-emerald-400 uppercase tracking-wider mb-1 font-mono">Sanitized Output (Safe for DOM):</div>
+          <pre id="xss-safe-preview" class="text-[11px] text-emerald-300 font-mono break-all whitespace-pre-wrap"></pre>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-slate-800 flex justify-end">
+        <button id="close-xss-modal-footer-btn" class="px-4 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg">
+          Close Lab
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="/js/security.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

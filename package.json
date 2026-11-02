@@ -1,0 +1,36 @@
+{
+  "name": "cyberdesk-enterprise",
+  "version": "1.0.0",
+  "description": "CyberDesk Enterprise - Secure IT Helpdesk & Ticketing System",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "build": "echo 'No build required'",
+    "dev": "node --watch server.js",
+    "test": "node verify.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.42.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-mongo-sanitize": "^2.2.0",
+    "express-rate-limit": "^7.2.0",
+    "helmet": "^7.1.0",
+    "ws": "^8.18.0"
+  },
+  "keywords": [
+    "helpdesk",
+    "ticketing",
+    "supabase",
+    "security",
+    "owasp",
+    "rbac",
+    "vercel"
+  ],
+  "author": "CyberDesk Security Team",
+  "license": "ISC"
+}

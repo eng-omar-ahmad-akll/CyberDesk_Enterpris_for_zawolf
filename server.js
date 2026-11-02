@@ -4,6 +4,7 @@
 // =============================================================================
 
 require('dotenv').config();
+const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const cors = require('cors');
@@ -24,6 +25,11 @@ const { DEPARTMENTS, USER_DIRECTORY } = require('./src/data/users');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// Resolve static public directory path (resilient across local & Vercel serverless /var/task)
+const publicDir = fs.existsSync(path.join(__dirname, 'public'))
+  ? path.join(__dirname, 'public')
+  : path.join(process.cwd(), 'public');
 
 // Trust reverse proxy (e.g. AWS ALB, NGINX, Cloudflare, Vercel Edge) for accurate client IP rate-limiting
 app.set('trust proxy', 1);
@@ -48,6 +54,7 @@ app.use(
       'Authorization',
       'x-user-role',
       'x-user-email',
+      'x-department',
       'x-user-department',
       'x-requested-with'
     ]
@@ -64,26 +71,19 @@ app.use(mongoSanitizeMiddleware);
 // 5. Deep Recursive Input Sanitization (OWASP A03: Cross-Site Scripting Defense)
 app.use(sanitizeBody);
 
+// -----------------------------------------------------------------------------
+// Unified REST API Router (Supports both /api prefix & Vercel stripped rewrites)
+// -----------------------------------------------------------------------------
+const apiRouter = express.Router();
+
 // 6. Global API Rate Limiter (OWASP A04: Anti-Bruteforce & DoS Defense)
-app.use('/api', apiRateLimiter);
+apiRouter.use(apiRateLimiter);
 
 // 7. Identity & RBAC Header Context Extraction (OWASP A01: Broken Access Control Defense)
-app.use('/api', authenticateContext);
-
-// -----------------------------------------------------------------------------
-// Static Frontend Serving (For Standalone Mode)
-// -----------------------------------------------------------------------------
-app.use(express.static(path.join(__dirname, 'public')));
-
-// -----------------------------------------------------------------------------
-// REST API Routes
-// -----------------------------------------------------------------------------
-app.use('/api/auth', authRoutes);
-app.use('/api/tickets', ticketRoutes);
-app.use('/api/audit-logs', auditRoutes);
+apiRouter.use(authenticateContext);
 
 // Health & Security Telemetry Probe
-app.get('/api/health', (req, res) => {
+apiRouter.get('/health', (req, res) => {
   res.json({
     status: 'healthy',
     timestamp: new Date().toISOString(),
@@ -118,23 +118,60 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// Single-page application fallback for client-side routing
-app.get('*', (req, res, next) => {
-  if (req.path.startsWith('/api')) {
-    return next();
-  }
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
+// Mount Sub-Controllers
+apiRouter.use('/auth', authRoutes);
+apiRouter.use('/tickets', ticketRoutes);
+apiRouter.use('/audit-logs', auditRoutes);
 
-// -----------------------------------------------------------------------------
-// 404 & Centralized Security Error Handler
-// -----------------------------------------------------------------------------
-app.use('/api', (req, res) => {
+// API 404 Handler (Within API Router)
+apiRouter.use((req, res) => {
   res.status(404).json({
     success: false,
     error: 'Not Found',
-    message: `API endpoint '${req.method} ${req.originalUrl}' does not exist on this gateway.`
+    message: `API endpoint '${req.method} ${req.originalUrl || req.url}' does not exist on this gateway.`
   });
+});
+
+// Primary mounting on /api
+app.use('/api', apiRouter);
+
+// Secondary mounting directly on root for Vercel functions where /api prefix is stripped by router
+app.use((req, res, next) => {
+  if (
+    req.path === '/health' ||
+    req.path.startsWith('/health') ||
+    req.path.startsWith('/auth') ||
+    req.path.startsWith('/tickets') ||
+    req.path.startsWith('/audit-logs')
+  ) {
+    return apiRouter(req, res, next);
+  }
+  next();
+});
+
+// -----------------------------------------------------------------------------
+// Static Frontend Serving & Single-Page Application (SPA) Fallback
+// -----------------------------------------------------------------------------
+app.use(express.static(publicDir));
+app.use('/public', express.static(publicDir));
+
+// Single-page application fallback for client-side routing
+app.get('*', (req, res, next) => {
+  if (
+    req.path.startsWith('/api') ||
+    req.path.startsWith('/auth') ||
+    req.path.startsWith('/tickets') ||
+    req.path.startsWith('/audit-logs') ||
+    req.path === '/health'
+  ) {
+    return next();
+  }
+
+  const indexPath = path.join(publicDir, 'index.html');
+  if (fs.existsSync(indexPath)) {
+    return res.sendFile(indexPath);
+  }
+  next();
 });
 
 // Global Error Handler

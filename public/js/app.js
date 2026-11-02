@@ -81,6 +81,17 @@ const state = {
 // Authenticated API Client with RBAC Headers
 // -----------------------------------------------------------------------------
 async function apiFetch(endpoint, options = {}) {
+  // Normalize endpoint URL: ensure relative path begins with /api if not already
+  let normalizedEndpoint = endpoint;
+  if (!normalizedEndpoint.startsWith('http://') && !normalizedEndpoint.startsWith('https://')) {
+    if (!normalizedEndpoint.startsWith('/')) {
+      normalizedEndpoint = '/' + normalizedEndpoint;
+    }
+    if (!normalizedEndpoint.startsWith('/api') && !normalizedEndpoint.startsWith('/api/')) {
+      normalizedEndpoint = '/api' + normalizedEndpoint;
+    }
+  }
+
   const headers = {
     'x-user-role': state.currentUser.role,
     'x-user-email': state.currentUser.email,
@@ -95,7 +106,7 @@ async function apiFetch(endpoint, options = {}) {
   }
 
   try {
-    const res = await fetch(endpoint, { ...options, headers });
+    const res = await fetch(normalizedEndpoint, { ...options, headers });
     const contentType = res.headers.get('content-type') || '';
 
     if (!res.ok) {

@@ -1,6 +1,11 @@
 {
   "version": 2,
   "cleanUrls": true,
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "public/**"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",
@@ -11,8 +16,20 @@
       "destination": "/api/index.js"
     },
     {
-      "source": "/((?!api/|css/|js/|.*\\..*).*)",
-      "destination": "/index.html"
+      "source": "/css/(.*)",
+      "destination": "/public/css/$1"
+    },
+    {
+      "source": "/js/(.*)",
+      "destination": "/public/js/$1"
+    },
+    {
+      "source": "/public/(.*)",
+      "destination": "/public/$1"
+    },
+    {
+      "source": "/((?!api/|css/|js/|public/).*)",
+      "destination": "/public/index.html"
     }
   ]
 }

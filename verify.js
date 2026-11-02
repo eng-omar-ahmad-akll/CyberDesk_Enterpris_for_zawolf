@@ -304,8 +304,52 @@ setTimeout(async () => {
 
     assert(badAssetRes.status === 400, `Malformed asset tag rejected with 400 Bad Request (Got ${badAssetRes.status})`);
 
+    // -------------------------------------------------------------------------
+    // TEST 9: Vercel Routing, Static Delivery & Serverless Path Resilience
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 9: Vercel Routing, Static Assets & Serverless Path Handling ---');
+    
+    // Static / SPA root route
+    const rootRes = await request({ host: '127.0.0.1', port: 3000, path: '/', method: 'GET' });
+    assert(rootRes.status === 200, `Root / serves 200 OK (Got ${rootRes.status})`);
+    assert(rootRes.raw?.includes('CyberDesk'), 'Root / returns index.html content');
+
+    // SPA client-side /login route
+    const loginSpaRes = await request({ host: '127.0.0.1', port: 3000, path: '/login', method: 'GET' });
+    assert(loginSpaRes.status === 200, `/login SPA route serves 200 OK (Got ${loginSpaRes.status})`);
+    assert(loginSpaRes.raw?.includes('login-modal'), '/login returns SPA index with persona modal');
+
+    // Static CSS asset delivery
+    const cssRes = await request({ host: '127.0.0.1', port: 3000, path: '/css/custom.css', method: 'GET' });
+    assert(cssRes.status === 200, `Static CSS /css/custom.css serves 200 OK (Got ${cssRes.status})`);
+    assert(cssRes.headers['content-type']?.includes('css'), 'CSS Content-Type verified');
+
+    // Static JS asset delivery
+    const jsRes = await request({ host: '127.0.0.1', port: 3000, path: '/js/app.js', method: 'GET' });
+    assert(jsRes.status === 200, `Static JS /js/app.js serves 200 OK (Got ${jsRes.status})`);
+    assert(jsRes.headers['content-type']?.includes('javascript'), 'JavaScript Content-Type verified');
+
+    // Root-level API fallback (for Vercel serverless functions where /api prefix is stripped)
+    const strippedHealthRes = await request({ host: '127.0.0.1', port: 3000, path: '/health', method: 'GET' });
+    assert(strippedHealthRes.status === 200, `/health fallback endpoint returns 200 OK (Got ${strippedHealthRes.status})`);
+    assert(strippedHealthRes.body?.status === 'healthy', '/health status is healthy');
+
+    const strippedTicketsRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/tickets',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'sec_admin',
+        'x-user-email': 'marcus.secadmin@cyberdesk.internal',
+        'x-department': 'Cyber Security'
+      }
+    });
+    assert(strippedTicketsRes.status === 200, `/tickets fallback endpoint returns 200 OK (Got ${strippedTicketsRes.status})`);
+    assert(typeof strippedTicketsRes.body?.count === 'number', '/tickets returns ticket count');
+
     console.log('\n=============================================================================');
-    console.log('🎉 ALL 8 ENTERPRISE RBAC & OWASP VERIFICATION TEST SUITES PASSED FLAWLESSLY!');
+    console.log('🎉 ALL 9 ENTERPRISE RBAC, OWASP & VERCEL VERIFICATION TEST SUITES PASSED!');
     console.log('=============================================================================\n');
   } catch (err) {
     console.error('Test execution error:', err);

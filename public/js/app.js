@@ -585,11 +585,11 @@ function renderTickets() {
     <div data-ticket-id="${ticket.id}" class="ticket-card-item cyber-card p-5 rounded-2xl cursor-pointer hover:border-blue-500/50 flex flex-col justify-between group">
       <div>
         <div class="flex items-center justify-between gap-2 mb-2">
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 flex-wrap">
             <span class="text-xs font-mono font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticket.ticket_number)}</span>
             ${getDepartmentPill(ticket.department)}
           </div>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 flex-wrap">
             ${getPriorityBadge(ticket.priority)}
             ${getStatusBadge(ticket.status)}
           </div>
@@ -602,16 +602,28 @@ function renderTickets() {
         </p>
       </div>
 
-      <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
-        <div class="flex items-center gap-2">
-          <span class="font-mono bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-slate-300">
-            ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}
+      <div>
+        <!-- Network IP & Subnet Telemetry Tag -->
+        <div class="flex items-center justify-between text-[10px] font-mono mb-2.5 pb-2 border-b border-slate-800/60">
+          <span class="flex items-center gap-1 text-cyan-400 bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-800/50">
+            <i data-lucide="network" class="w-3 h-3 text-cyan-400"></i> ${CyberSecurity.sanitizeHTML(ticket.ip_address || '10.20.10.x')}
           </span>
-          <span class="text-slate-500">${CyberSecurity.sanitizeHTML(ticket.category)}</span>
+          <span class="text-slate-400 truncate max-w-[150px]" title="${CyberSecurity.sanitizeHTML(ticket.vlan || ticket.subnet || '')}">
+            ${CyberSecurity.sanitizeHTML(ticket.vlan || ticket.subnet || '')}
+          </span>
         </div>
-        <div class="flex items-center gap-1 text-slate-500">
-          <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
-          <span>${ticket.notes_count || 0}</span>
+
+        <div class="flex items-center justify-between text-[11px] text-slate-400">
+          <div class="flex items-center gap-2">
+            <span class="font-mono bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-slate-300">
+              ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}
+            </span>
+            <span class="text-slate-500">${CyberSecurity.sanitizeHTML(ticket.category)}</span>
+          </div>
+          <div class="flex items-center gap-1 text-slate-400 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 font-mono text-[10px]">
+            <i data-lucide="message-square" class="w-3 h-3 text-blue-400"></i>
+            <span>${ticket.notes_count || 0}</span>
+          </div>
         </div>
       </div>
     </div>
@@ -664,7 +676,7 @@ function renderTriage() {
       );
 
       return `
-        <tr class="hover:bg-slate-800/40 border-b border-slate-800/50 transition">
+        <tr data-ticket-id="${ticket.id}" class="triage-row hover:bg-slate-800/40 border-b border-slate-800/50 transition cursor-pointer">
           <td class="py-3 px-4 text-xs font-mono font-bold text-blue-400 whitespace-nowrap">
             ${CyberSecurity.sanitizeHTML(ticket.ticket_number)}
           </td>
@@ -675,15 +687,18 @@ function renderTriage() {
           <td class="py-3 px-4 whitespace-nowrap">
             ${getDepartmentPill(ticket.department)}
           </td>
-          <td class="py-3 px-4 whitespace-nowrap font-mono text-xs text-cyan-300">
-            ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}
+          <td class="py-3 px-4 whitespace-nowrap">
+            <div class="font-mono text-xs text-cyan-300">${CyberSecurity.sanitizeHTML(ticket.asset_tag)}</div>
+            <div class="font-mono text-[10px] text-cyan-400/80 flex items-center gap-1">
+              <i data-lucide="network" class="w-2.5 h-2.5"></i> ${CyberSecurity.sanitizeHTML(ticket.ip_address)}
+            </div>
           </td>
           <td class="py-3 px-4 whitespace-nowrap">
             ${getPriorityBadge(ticket.priority)}
           </td>
           <td class="py-3 px-4 whitespace-nowrap">
             ${canTransition ? `
-              <select data-ticket-id="${ticket.id}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-blue-500">
+              <select data-ticket-id="${ticket.id}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-blue-500 font-mono">
                 <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
                 <option value="in_progress" ${ticket.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
                 <option value="waiting" ${ticket.status === 'waiting' ? 'selected' : ''}>Waiting</option>
@@ -695,7 +710,7 @@ function renderTriage() {
             `}
           </td>
           <td class="py-3 px-4 text-right whitespace-nowrap">
-            <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg border border-slate-700 transition">
+            <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg border border-slate-700 transition font-semibold">
               Inspect & Reply
             </button>
           </td>
@@ -714,7 +729,7 @@ function renderTriage() {
       );
 
       return `
-        <div class="cyber-card p-4 rounded-2xl space-y-3">
+        <div data-ticket-id="${ticket.id}" class="triage-card-mobile cyber-card p-4 rounded-2xl space-y-3 cursor-pointer hover:border-blue-500/50 transition">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-mono font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticket.ticket_number)}</span>
             <div class="flex items-center gap-1.5 flex-wrap">
@@ -726,7 +741,13 @@ function renderTriage() {
           <div>
             <h4 class="text-sm font-bold text-slate-200 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.title)}</h4>
             <p class="text-xs text-slate-400 mt-1 line-clamp-2">${CyberSecurity.sanitizeHTML(ticket.description)}</p>
-            <div class="text-[10px] text-slate-500 mt-1.5 font-mono truncate">By: ${CyberSecurity.sanitizeHTML(ticket.created_by)} • Asset: ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}</div>
+            <div class="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-slate-800/60 text-[10px] font-mono">
+              <span class="text-cyan-400 bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-800/50 flex items-center gap-1">
+                <i data-lucide="network" class="w-3 h-3 text-cyan-400"></i> ${CyberSecurity.sanitizeHTML(ticket.ip_address)}
+              </span>
+              <span class="text-slate-400 truncate max-w-[140px]">${CyberSecurity.sanitizeHTML(ticket.vlan || ticket.subnet)}</span>
+            </div>
+            <div class="text-[10px] text-slate-500 mt-1 font-mono truncate">By: ${CyberSecurity.sanitizeHTML(ticket.created_by)} • Asset: ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}</div>
           </div>
 
           <div class="pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
@@ -743,9 +764,14 @@ function renderTriage() {
                 ${getStatusBadge(ticket.status)}
               `}
             </div>
-            <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-3 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 font-semibold rounded-lg border border-slate-700 transition">
-              Inspect & Reply
-            </button>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+                <i data-lucide="message-square" class="w-3 h-3 text-blue-400"></i> ${ticket.notes_count || 0}
+              </span>
+              <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-3 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 font-semibold rounded-lg border border-slate-700 transition">
+                Inspect & Reply
+              </button>
+            </div>
           </div>
         </div>
       `;
@@ -885,6 +911,22 @@ async function updateTicketStatusDirect(ticketId, newStatus) {
   }
 }
 
+function getAuthorRoleBadge(role) {
+  const map = {
+    employee: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
+    team_lead: 'bg-purple-500/10 text-purple-400 border-purple-500/30',
+    it_support: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30',
+    sec_admin: 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+  };
+  const labels = {
+    employee: 'EMPLOYEE',
+    team_lead: 'SUPERVISOR',
+    it_support: 'IT SUPPORT',
+    sec_admin: 'SEC ADMIN'
+  };
+  return `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold font-mono border ${map[role] || 'bg-slate-800 text-slate-400 border-slate-700'}">${labels[role] || (role || 'USER').toUpperCase()}</span>`;
+}
+
 // -----------------------------------------------------------------------------
 // Ticket Detail & Conversation Modal
 // -----------------------------------------------------------------------------
@@ -910,9 +952,9 @@ async function openTicketDetailModal(ticketId) {
     const canAddInternalNote = (userRole === 'it_support' || userRole === 'it_agent' || userRole === 'sec_admin');
 
     modalContent.innerHTML = `
-      <div class="flex items-start justify-between border-b border-slate-800 pb-4 mb-4">
-        <div>
-          <div class="flex items-center gap-2 mb-1">
+      <div class="flex items-start justify-between border-b border-slate-800 pb-4 mb-4 gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 sm:gap-2 mb-2 flex-wrap">
             <span class="font-mono text-xs font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticket.ticket_number)}</span>
             ${getDepartmentPill(ticket.department)}
             ${getPriorityBadge(ticket.priority)}
@@ -920,10 +962,16 @@ async function openTicketDetailModal(ticketId) {
             <span class="font-mono text-xs bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-cyan-300">
               ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}
             </span>
+            <span class="font-mono text-xs bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-500/40 text-cyan-300 flex items-center gap-1">
+              <i data-lucide="network" class="w-3.5 h-3.5 text-cyan-400"></i> ${CyberSecurity.sanitizeHTML(ticket.ip_address || '10.20.10.x')}
+            </span>
+            <span class="font-mono text-xs bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-slate-300">
+              ${CyberSecurity.sanitizeHTML(ticket.vlan || ticket.subnet || '')}
+            </span>
           </div>
-          <h2 class="text-base font-bold text-slate-100">${CyberSecurity.sanitizeHTML(ticket.title)}</h2>
+          <h2 class="text-base sm:text-lg font-bold text-slate-100 leading-snug">${CyberSecurity.sanitizeHTML(ticket.title)}</h2>
         </div>
-        <button type="button" id="modal-close-btn" class="text-slate-400 hover:text-slate-200">
+        <button type="button" id="modal-close-btn" class="text-slate-400 hover:text-slate-200 p-1 shrink-0">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
@@ -955,30 +1003,36 @@ async function openTicketDetailModal(ticketId) {
 
           <!-- Notes Timeline -->
           <div>
-            <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Communication & Audit Trail</div>
+            <div class="flex items-center justify-between mb-3">
+              <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <i data-lucide="messages-square" class="w-4 h-4 text-blue-400"></i>
+                <span>Discussion Thread & Actions (${ticket.notes ? ticket.notes.length : 0})</span>
+              </div>
+              <span class="text-[10px] text-slate-500 font-mono">Chronological Audit</span>
+            </div>
             <div class="space-y-3 max-h-72 overflow-y-auto pr-1">
               ${ticket.notes && ticket.notes.length > 0 ? ticket.notes.map(note => `
-                <div class="p-3 rounded-xl border text-xs ${note.is_internal ? 'bg-amber-950/20 border-amber-600/30 text-amber-200' : 'bg-slate-900 border-slate-800 text-slate-300'}">
-                  <div class="flex items-center justify-between mb-1.5 text-[11px]">
+                <div class="p-3.5 rounded-xl border text-xs ${note.is_internal ? 'bg-amber-950/20 border-amber-600/30 text-amber-200' : 'bg-slate-900 border-slate-800 text-slate-300'}">
+                  <div class="flex items-center justify-between mb-2 text-[11px] flex-wrap gap-1">
                     <div class="flex items-center gap-2">
                       <span class="font-bold text-slate-200">${CyberSecurity.sanitizeHTML(note.author_email)}</span>
-                      <span class="text-[10px] text-slate-400">(${CyberSecurity.sanitizeHTML(note.author_role)})</span>
+                      ${getAuthorRoleBadge(note.author_role)}
                     </div>
                     <div class="flex items-center gap-2">
-                      ${note.is_internal ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">INTERNAL SOC NOTE</span>' : ''}
-                      <span class="text-slate-500 font-mono">${new Date(note.created_at).toLocaleTimeString()}</span>
+                      ${note.is_internal ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1"><i data-lucide="lock" class="w-2.5 h-2.5"></i> INTERNAL SOC NOTE</span>' : ''}
+                      <span class="text-slate-500 font-mono text-[10px]">${new Date(note.created_at).toLocaleString()}</span>
                     </div>
                   </div>
-                  <div class="leading-relaxed whitespace-pre-line">${CyberSecurity.sanitizeHTML(note.content, true)}</div>
+                  <div class="leading-relaxed whitespace-pre-line text-slate-300 pl-1 border-l-2 ${note.is_internal ? 'border-amber-500/40' : 'border-blue-500/40'}">${CyberSecurity.sanitizeHTML(note.content, true)}</div>
                 </div>
-              `).join('') : '<p class="text-xs text-slate-500 py-3 text-center">No notes registered on this ticket yet.</p>'}
+              `).join('') : '<p class="text-xs text-slate-500 py-4 text-center border border-dashed border-slate-800 rounded-xl">No comments recorded on this incident yet. Be the first to post below.</p>'}
             </div>
           </div>
 
           <!-- Add Note Form -->
           <div class="pt-2">
             <textarea id="modal-note-input" rows="3" placeholder="Compose update, investigation findings, or resolution notes..." class="w-full bg-slate-900 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-blue-500 resize-none"></textarea>
-            <div class="flex items-center justify-between mt-2">
+            <div class="flex items-center justify-between mt-2 flex-wrap gap-2">
               <label class="flex items-center gap-2 text-xs text-slate-300 ${!canAddInternalNote ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}">
                 <input type="checkbox" id="modal-internal-note-toggle" class="rounded bg-slate-900 border-slate-700 text-amber-500 focus:ring-0" ${!canAddInternalNote ? 'disabled' : ''}>
                 <span class="flex items-center gap-1 font-medium">
@@ -998,12 +1052,14 @@ async function openTicketDetailModal(ticketId) {
           <div class="cyber-card p-4 rounded-xl space-y-3">
             <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Ticket Metadata</div>
             <div class="text-xs space-y-2">
-              <div class="flex justify-between"><span class="text-slate-500">Requester:</span> <span class="font-medium text-slate-300 truncate max-w-[140px]" title="${CyberSecurity.sanitizeHTML(ticket.created_by)}">${CyberSecurity.sanitizeHTML(ticket.created_by)}</span></div>
-              <div class="flex justify-between"><span class="text-slate-500">Department:</span> <span class="font-medium text-slate-300">${CyberSecurity.sanitizeHTML(ticket.department || 'Operations')}</span></div>
-              <div class="flex justify-between"><span class="text-slate-500">Category:</span> <span class="font-medium text-slate-300">${CyberSecurity.sanitizeHTML(ticket.category)}</span></div>
-              <div class="flex justify-between"><span class="text-slate-500">Asset Tag:</span> <span class="font-mono text-cyan-300">${CyberSecurity.sanitizeHTML(ticket.asset_tag)}</span></div>
-              <div class="flex justify-between"><span class="text-slate-500">Assigned:</span> <span class="text-slate-300">${CyberSecurity.sanitizeHTML(ticket.assigned_to || 'Unassigned')}</span></div>
-              <div class="flex justify-between"><span class="text-slate-500">Created:</span> <span class="text-slate-400 font-mono">${new Date(ticket.created_at).toLocaleDateString()}</span></div>
+              <div class="flex justify-between items-center"><span class="text-slate-500">Requester:</span> <span class="font-medium text-slate-300 truncate max-w-[140px]" title="${CyberSecurity.sanitizeHTML(ticket.created_by)}">${CyberSecurity.sanitizeHTML(ticket.created_by)}</span></div>
+              <div class="flex justify-between items-center"><span class="text-slate-500">Department:</span> <span class="font-medium text-slate-300">${CyberSecurity.sanitizeHTML(ticket.department || 'Operations')}</span></div>
+              <div class="flex justify-between items-center"><span class="text-slate-500">Category:</span> <span class="font-medium text-slate-300">${CyberSecurity.sanitizeHTML(ticket.category)}</span></div>
+              <div class="flex justify-between items-center"><span class="text-slate-500">Asset Tag:</span> <span class="font-mono text-cyan-300">${CyberSecurity.sanitizeHTML(ticket.asset_tag)}</span></div>
+              <div class="flex justify-between items-center"><span class="text-slate-500">Source IP:</span> <span class="font-mono text-cyan-300 font-bold flex items-center gap-1"><i data-lucide="network" class="w-3 h-3 text-cyan-400"></i> ${CyberSecurity.sanitizeHTML(ticket.ip_address || 'N/A')}</span></div>
+              <div class="flex justify-between items-center"><span class="text-slate-500">VLAN / Subnet:</span> <span class="font-mono text-slate-300 text-[11px] truncate max-w-[140px]" title="${CyberSecurity.sanitizeHTML(ticket.vlan || ticket.subnet || '')}">${CyberSecurity.sanitizeHTML(ticket.vlan || ticket.subnet || 'N/A')}</span></div>
+              <div class="flex justify-between items-center"><span class="text-slate-500">Assigned:</span> <span class="text-slate-300">${CyberSecurity.sanitizeHTML(ticket.assigned_to || 'Unassigned')}</span></div>
+              <div class="flex justify-between items-center"><span class="text-slate-500">Created:</span> <span class="text-slate-400 font-mono">${new Date(ticket.created_at).toLocaleDateString()}</span></div>
             </div>
           </div>
 
@@ -1528,7 +1584,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  // Event Delegation: Triage Queue Table (Select changes and Inspect clicks)
+  // Event Delegation: Triage Queue Table (Select changes and Universal Row clicks)
   const triageBody = document.getElementById('triage-table-body');
   if (triageBody) {
     triageBody.addEventListener('change', (e) => {
@@ -1538,14 +1594,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     triageBody.addEventListener('click', (e) => {
+      if (e.target.closest('.triage-status-select')) return;
+      const row = e.target.closest('tr[data-ticket-id]');
       const btn = e.target.closest('.triage-inspect-btn');
-      if (btn && btn.dataset.ticketId) {
-        openTicketDetailModal(btn.dataset.ticketId);
+      const ticketId = (btn && btn.dataset.ticketId) || (row && row.dataset.ticketId);
+      if (ticketId) {
+        openTicketDetailModal(ticketId);
       }
     });
   }
 
-  // Event Delegation: Triage Mobile Stacked Cards
+  // Event Delegation: Triage Mobile Stacked Cards (Select changes and Universal Card taps)
   const triageMobile = document.getElementById('triage-cards-mobile');
   if (triageMobile) {
     triageMobile.addEventListener('change', (e) => {
@@ -1555,9 +1614,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     triageMobile.addEventListener('click', (e) => {
+      if (e.target.closest('.triage-status-select')) return;
+      const card = e.target.closest('.triage-card-mobile[data-ticket-id]');
       const btn = e.target.closest('.triage-inspect-btn');
-      if (btn && btn.dataset.ticketId) {
-        openTicketDetailModal(btn.dataset.ticketId);
+      const ticketId = (btn && btn.dataset.ticketId) || (card && card.dataset.ticketId);
+      if (ticketId) {
+        openTicketDetailModal(ticketId);
       }
     });
   }

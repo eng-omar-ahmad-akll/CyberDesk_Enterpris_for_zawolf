@@ -12,7 +12,7 @@ if (typeof globalThis.WebSocket === 'undefined') {
 const { createClient } = require('@supabase/supabase-js');
 const mockStore = require('../services/mockStore');
 const { ROLES } = require('../data/users');
-const { SEEDED_TICKETS } = require('../data/tickets');
+const { SEEDED_TICKETS, SEEDED_NOTES, DEPARTMENT_NETWORK_MAP, getDepartmentNetwork } = require('../data/tickets');
 
 let isSupabaseConfigured = false;
 let supabase = null;
@@ -114,22 +114,33 @@ detectSchema().then(() => seedIfEmpty());
 
 function normalizeTicket(row) {
   if (!row) return null;
+  const ticketNumber = row.ticket_number || row.ticket_id || `CYB-${(row.id || '').slice(0, 6)}`;
+  const dept = row.department || 'Operations';
+  const netConf = getDepartmentNetwork(dept, ticketNumber);
+
+  const seededNotesCount = SEEDED_NOTES.filter(n =>
+    n.ticket_number === ticketNumber || n.ticket_id === row.id
+  ).length;
+
   return {
     id: row.id,
-    ticket_number: row.ticket_number || row.ticket_id || `CYB-${row.id.slice(0, 6)}`,
+    ticket_number: ticketNumber,
     title: row.title,
     description: row.description,
     category: row.category,
     priority: (row.priority || 'medium').toLowerCase(),
     status: (row.status || 'open').toLowerCase(),
     asset_tag: row.asset_tag || row.asset || 'UNSPECIFIED',
-    department: row.department || 'Operations',
+    department: dept,
+    ip_address: row.ip_address || netConf.ip_address,
+    subnet: row.subnet || netConf.subnet,
+    vlan: row.vlan || netConf.vlan,
     created_by: row.created_by || row.submitted_by || 'system',
     assigned_to: row.assigned_to || 'Unassigned',
     attachments: Array.isArray(row.attachments) ? row.attachments : [],
     created_at: row.created_at || new Date().toISOString(),
     updated_at: row.updated_at || row.created_at || new Date().toISOString(),
-    notes_count: row.notes_count || 0
+    notes_count: row.notes_count !== undefined ? row.notes_count : seededNotesCount
   };
 }
 
@@ -273,14 +284,42 @@ const db = {
       }
 
       // Fetch related technician notes
-      let notesQuery = client.from('ticket_notes').select('*').eq('ticket_id', ticket.id);
-      if (role === ROLES.EMPLOYEE && schemaMode === 'canonical') {
-        notesQuery = notesQuery.or('is_internal.eq.false,is_internal.is.null');
-      }
-      notesQuery = notesQuery.order('created_at', { ascending: true });
+      let notes = [];
+      try {
+        let notesQuery = client.from('ticket_notes').select('*').eq('ticket_id', ticket.id);
+        if (role === ROLES.EMPLOYEE && schemaMode === 'canonical') {
+          notesQuery = notesQuery.or('is_internal.eq.false,is_internal.is.null');
+        }
+        notesQuery = notesQuery.order('created_at', { ascending: true });
 
-      const { data: rawNotes } = await notesQuery;
-      ticket.notes = (rawNotes || []).map(normalizeNote);
+        const { data: rawNotes } = await notesQuery;
+        if (rawNotes && rawNotes.length > 0) {
+          notes = rawNotes.map(normalizeNote);
+        }
+      } catch (_) {}
+
+      // High-fidelity fallback / merge from SEEDED_NOTES for realistic multi-user discussions
+      const matchingSeeded = SEEDED_NOTES.filter(n =>
+        n.ticket_id === ticket.id ||
+        n.ticket_number === ticket.ticket_number ||
+        n.ticket_id === ticket.ticket_number
+      ).map(normalizeNote);
+
+      const existingIds = new Set(notes.map(n => n.id));
+      for (const s of matchingSeeded) {
+        if (!existingIds.has(s.id)) {
+          notes.push(s);
+          existingIds.add(s.id);
+        }
+      }
+
+      // Enforce Employee RLS: employees cannot view internal staff notes
+      if (role === ROLES.EMPLOYEE) {
+        notes = notes.filter(n => !n.is_internal);
+      }
+
+      ticket.notes = notes.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+      ticket.notes_count = ticket.notes.length;
 
       return ticket;
     } catch (err) {

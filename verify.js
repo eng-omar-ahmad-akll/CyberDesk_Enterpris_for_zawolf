@@ -516,8 +516,85 @@ setTimeout(async () => {
     assert(cssRespRes.raw?.includes('no-scrollbar'), 'CSS includes no-scrollbar mobile swipe utility');
     assert(cssRespRes.raw?.includes('table-scroll-container'), 'CSS includes touch table scroll enhancements');
 
+    // -------------------------------------------------------------------------
+    // TEST 11: Enterprise IP Subnet Segmentation (VLAN Simulation) & Multi-User Discussions
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 11: Enterprise IP Subnet Segmentation & Multi-User Discussions ---');
+
+    // 1. Check IP addresses & Subnets on Global Tickets
+    const allTickets = globalSupportRes.body?.data || [];
+    assert(allTickets.length >= 25, 'Global queue contains all tickets for subnet analysis');
+
+    const finSample = allTickets.find(t => t.department === 'Finance');
+    assert(finSample && finSample.ip_address.startsWith('10.20.10.'), `Finance ticket assigned to 10.20.10.x subnet (Got ${finSample?.ip_address})`);
+    assert(finSample.subnet === '10.20.10.0/24', `Finance subnet verified as 10.20.10.0/24 (Got ${finSample?.subnet})`);
+    assert(finSample.vlan.includes('FIN-SEC'), `Finance VLAN verified (Got ${finSample?.vlan})`);
+
+    const cyberSample = allTickets.find(t => t.department === 'Cyber Security');
+    assert(cyberSample && cyberSample.ip_address.startsWith('10.50.100.'), `Cyber Security ticket assigned to 10.50.100.x subnet (Got ${cyberSample?.ip_address})`);
+    assert(cyberSample.subnet === '10.50.100.0/24', `Cyber Security subnet verified (Got ${cyberSample?.subnet})`);
+    assert(cyberSample.vlan.includes('SOC-ISOLATED'), `Cyber Security VLAN verified (Got ${cyberSample?.vlan})`);
+
+    const infraSample = allTickets.find(t => t.department === 'IT Infrastructure');
+    assert(infraSample && infraSample.ip_address.startsWith('10.100.1.'), `IT Infrastructure ticket assigned to 10.100.1.x subnet (Got ${infraSample?.ip_address})`);
+    assert(infraSample.subnet === '10.100.1.0/24', `IT Infrastructure subnet verified (Got ${infraSample?.subnet})`);
+    assert(infraSample.vlan.includes('CORE-MGMT'), `IT Infrastructure VLAN verified (Got ${infraSample?.vlan})`);
+
+    const devSample = allTickets.find(t => t.department === 'Software Development');
+    assert(devSample && devSample.ip_address.startsWith('192.168.50.'), `Software Dev ticket assigned to 192.168.50.x subnet (Got ${devSample?.ip_address})`);
+    assert(devSample.subnet === '192.168.50.0/24', `Software Dev subnet verified (Got ${devSample?.subnet})`);
+    assert(devSample.vlan.includes('DEV-SANDBOX'), `Software Dev VLAN verified (Got ${devSample?.vlan})`);
+
+    const opsSample = allTickets.find(t => t.department === 'Operations');
+    assert(opsSample && opsSample.ip_address.startsWith('172.16.20.'), `Operations ticket assigned to 172.16.20.x subnet (Got ${opsSample?.ip_address})`);
+    assert(opsSample.subnet === '172.16.20.0/24', `Operations subnet verified (Got ${opsSample?.subnet})`);
+    assert(opsSample.vlan.includes('OT-FACILITIES'), `Operations VLAN verified (Got ${opsSample?.vlan})`);
+
+    // 2. Multi-User Collaboration & Discussion Thread Verification on Seeded Incidents
+    const seededSample = allTickets.find(t => t.ticket_number === 'CYB-2001') || allTickets.find(t => t.ticket_number === 'CYB-1002') || finSample;
+    const targetTicket = seededSample.ticket_number || seededSample.id;
+    const supportInspectRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: `/api/tickets/${targetTicket}`,
+      method: 'GET',
+      headers: {
+        'x-user-role': 'it_support',
+        'x-user-email': 'alex.agent@cyberdesk.internal',
+        'x-department': 'IT Infrastructure'
+      }
+    });
+
+    assert(supportInspectRes.status === 200, `Ticket inspector endpoint returned 200 OK (Got ${supportInspectRes.status})`);
+    const inspectorTicket = supportInspectRes.body?.data;
+    assert(inspectorTicket.ip_address && inspectorTicket.subnet, 'Ticket inspector includes IP address and Subnet');
+    assert(Array.isArray(inspectorTicket.notes) && inspectorTicket.notes.length >= 2, `Ticket has >= 2 seeded discussion comments (Got ${inspectorTicket.notes?.length})`);
+
+    const distinctAuthors = new Set(inspectorTicket.notes.map(n => n.author_role));
+    assert(distinctAuthors.size >= 2, `Discussion thread contains multi-persona engagement (Roles: ${Array.from(distinctAuthors).join(', ')})`);
+
+    // 3. Post New Comment via Collaboration API
+    const newCommentRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: `/api/tickets/${targetTicket}/notes`,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-role': 'it_support',
+        'x-user-email': 'alex.agent@cyberdesk.internal',
+        'x-department': 'IT Infrastructure'
+      }
+    }, {
+      content: 'Collaboration Verification: Verified network segment routing via FIN-SEC core gateway.',
+      is_internal: false
+    });
+
+    assert(newCommentRes.status === 201, `Collaborative note successfully recorded (Got ${newCommentRes.status})`);
+    assert(newCommentRes.body?.data?.content.includes('Collaboration Verification'), 'Recorded note content matches payload');
+
     console.log('\n=============================================================================');
-    console.log('🎉 ALL 10 ENTERPRISE RBAC, OWASP, MULTI-SECTOR & RESPONSIVE SUITES PASSED!');
+    console.log('🎉 ALL 11 ENTERPRISE RBAC, VLAN SIMULATION & COLLABORATION SUITES PASSED!');
     console.log('=============================================================================\n');
   } catch (err) {
     console.error('Test execution error:', err);

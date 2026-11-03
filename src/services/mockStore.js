@@ -4,7 +4,7 @@
 // =============================================================================
 
 const { USER_DIRECTORY, ROLES, findUserByEmail } = require('../data/users');
-const { SEEDED_TICKETS, SEEDED_NOTES, SEEDED_AUDIT_LOGS } = require('../data/tickets');
+const { SEEDED_TICKETS, SEEDED_NOTES, SEEDED_AUDIT_LOGS, DEPARTMENT_NETWORK_MAP, getDepartmentNetwork } = require('../data/tickets');
 
 function isSameActor(a, b) {
   if (!a || !b) return false;
@@ -31,6 +31,9 @@ class MockStore {
         status: 'open',
         asset_tag: 'SW-CORE-01',
         asset: 'SW-CORE-01',
+        ip_address: '10.100.1.254',
+        subnet: '10.100.1.0/24',
+        vlan: 'VLAN 100 (CORE-MGMT)',
         department: 'IT Infrastructure',
         created_by: 'victor.stone@cyberdesk.internal',
         submitted_by: 'victor.stone@cyberdesk.internal',
@@ -52,6 +55,9 @@ class MockStore {
         status: 'in_progress',
         asset_tag: 'WS-FIN-044',
         asset: 'WS-FIN-044',
+        ip_address: '10.20.10.44',
+        subnet: '10.20.10.0/24',
+        vlan: 'VLAN 20 (FIN-SEC)',
         department: 'Finance',
         created_by: 'finance.user@cyberdesk.internal',
         submitted_by: 'finance.user@cyberdesk.internal',
@@ -71,6 +77,9 @@ class MockStore {
         status: 'waiting',
         asset_tag: 'NAS-SEC-01',
         asset: 'NAS-SEC-01',
+        ip_address: '10.50.100.12',
+        subnet: '10.50.100.0/24',
+        vlan: 'VLAN 50 (SOC-ISOLATED)',
         department: 'Cyber Security',
         created_by: 'cyber.user@cyberdesk.internal',
         submitted_by: 'cyber.user@cyberdesk.internal',
@@ -90,6 +99,9 @@ class MockStore {
         status: 'open',
         asset_tag: 'K8S-CLUSTER-02',
         asset: 'K8S-CLUSTER-02',
+        ip_address: '192.168.50.88',
+        subnet: '192.168.50.0/24',
+        vlan: 'VLAN 150 (DEV-SANDBOX)',
         department: 'Software Development',
         created_by: 'dev.user@cyberdesk.internal',
         submitted_by: 'dev.user@cyberdesk.internal',
@@ -109,6 +121,9 @@ class MockStore {
         status: 'resolved',
         asset_tag: 'OPS-RFID-GW1',
         asset: 'OPS-RFID-GW1',
+        ip_address: '172.16.20.15',
+        subnet: '172.16.20.0/24',
+        vlan: 'VLAN 200 (OT-FACILITIES)',
         department: 'Operations',
         created_by: 'ops.user@cyberdesk.internal',
         submitted_by: 'ops.user@cyberdesk.internal',
@@ -124,17 +139,43 @@ class MockStore {
       {
         id: 'note-001',
         ticket_id: 'c1b48b94-8bf2-4d2b-92ea-e9f807218681',
+        ticket_number: 'CYB-1001',
+        author_email: 'victor.stone@cyberdesk.internal',
+        author: 'victor.stone@cyberdesk.internal',
+        author_role: 'team_lead',
+        is_internal: false,
+        content: 'Reported SNMP advisory to Network Engineering. Switch stack management VIP is currently reachable only via VLAN 100.',
+        text: 'Reported SNMP advisory to Network Engineering. Switch stack management VIP is currently reachable only via VLAN 100.',
+        created_at: new Date(Date.now() - 3600000 * 4.8).toISOString()
+      },
+      {
+        id: 'note-001-b',
+        ticket_id: 'c1b48b94-8bf2-4d2b-92ea-e9f807218681',
+        ticket_number: 'CYB-1001',
         author_email: 'marcus.secadmin@cyberdesk.internal',
         author: 'marcus.secadmin@cyberdesk.internal',
         author_role: 'sec_admin',
         is_internal: true,
-        content: 'VLAN 40 isolated. Verified zero external egress connections from switch management interface.',
-        text: 'VLAN 40 isolated. Verified zero external egress connections from switch management interface.',
+        content: 'VLAN 100 ACL restricted. SNMP v1/v2c disabled globally on SW-CORE-01; forced SNMPv3 with SHA-256 and AES-128.',
+        text: 'VLAN 100 ACL restricted. SNMP v1/v2c disabled globally on SW-CORE-01; forced SNMPv3 with SHA-256 and AES-128.',
         created_at: new Date(Date.now() - 3600000 * 4).toISOString()
       },
       {
         id: 'note-002',
         ticket_id: 'f93d4e82-2c63-4ba9-b1d5-bc4943fcf312',
+        ticket_number: 'CYB-1002',
+        author_email: 'finance.user@cyberdesk.internal',
+        author: 'finance.user@cyberdesk.internal',
+        author_role: 'employee',
+        is_internal: false,
+        content: 'Workstation rebooted into recovery screen. Workstation IP is 10.20.10.44 on FIN-SEC subnet.',
+        text: 'Workstation rebooted into recovery screen. Workstation IP is 10.20.10.44 on FIN-SEC subnet.',
+        created_at: new Date(Date.now() - 3600000 * 2.8).toISOString()
+      },
+      {
+        id: 'note-002-b',
+        ticket_id: 'f93d4e82-2c63-4ba9-b1d5-bc4943fcf312',
+        ticket_number: 'CYB-1002',
         author_email: 'elena.rostova@cyberdesk.internal',
         author: 'elena.rostova@cyberdesk.internal',
         author_role: 'team_lead',
@@ -142,6 +183,90 @@ class MockStore {
         content: 'Supervisor Approval Granted: Verified Alice Morgan is authorized to execute recovery key rotation.',
         text: 'Supervisor Approval Granted: Verified Alice Morgan is authorized to execute recovery key rotation.',
         created_at: new Date(Date.now() - 3600000 * 2).toISOString()
+      },
+      {
+        id: 'note-002-c',
+        ticket_id: 'f93d4e82-2c63-4ba9-b1d5-bc4943fcf312',
+        ticket_number: 'CYB-1002',
+        author_email: 'alex.agent@cyberdesk.internal',
+        author: 'alex.agent@cyberdesk.internal',
+        author_role: 'it_support',
+        is_internal: true,
+        content: 'BitLocker Key ID verified in Azure AD. Temporary unlock password provided over secure Teams session.',
+        text: 'BitLocker Key ID verified in Azure AD. Temporary unlock password provided over secure Teams session.',
+        created_at: new Date(Date.now() - 3600000 * 1.5).toISOString()
+      },
+      {
+        id: 'note-003',
+        ticket_id: 'a71b3e94-9df1-4cc8-83ca-38e918237123',
+        ticket_number: 'CYB-1003',
+        author_email: 'cyber.user@cyberdesk.internal',
+        author: 'cyber.user@cyberdesk.internal',
+        author_role: 'employee',
+        is_internal: false,
+        content: 'Canary token alerted on share \\\\nas-sec-01\\confidential. Noticed suspicious file extension rename.',
+        text: 'Canary token alerted on share \\\\nas-sec-01\\confidential. Noticed suspicious file extension rename.',
+        created_at: new Date(Date.now() - 3600000 * 7.5).toISOString()
+      },
+      {
+        id: 'note-003-b',
+        ticket_id: 'a71b3e94-9df1-4cc8-83ca-38e918237123',
+        ticket_number: 'CYB-1003',
+        author_email: 'marcus.secadmin@cyberdesk.internal',
+        author: 'marcus.secadmin@cyberdesk.internal',
+        author_role: 'sec_admin',
+        is_internal: true,
+        content: 'SOC containment initiated. SMB session severed, source IP 10.50.100.12 quarantined via EDR.',
+        text: 'SOC containment initiated. SMB session severed, source IP 10.50.100.12 quarantined via EDR.',
+        created_at: new Date(Date.now() - 3600000 * 6.5).toISOString()
+      },
+      {
+        id: 'note-004',
+        ticket_id: 'e28ca019-1234-4bc8-a4de-bb0921938472',
+        ticket_number: 'CYB-1004',
+        author_email: 'dev.user@cyberdesk.internal',
+        author: 'dev.user@cyberdesk.internal',
+        author_role: 'employee',
+        is_internal: false,
+        content: 'Payment gateway pod crashing in dev sandbox (192.168.50.88). Memory limit set to 512Mi appears insufficient.',
+        text: 'Payment gateway pod crashing in dev sandbox (192.168.50.88). Memory limit set to 512Mi appears insufficient.',
+        created_at: new Date(Date.now() - 3600000 * 11).toISOString()
+      },
+      {
+        id: 'note-004-b',
+        ticket_id: 'e28ca019-1234-4bc8-a4de-bb0921938472',
+        ticket_number: 'CYB-1004',
+        author_email: 'triage.sam@cyberdesk.internal',
+        author: 'triage.sam@cyberdesk.internal',
+        author_role: 'it_support',
+        is_internal: true,
+        content: 'Updated Helm values to set limits.memory=1024Mi and requested heap dump analysis.',
+        text: 'Updated Helm values to set limits.memory=1024Mi and requested heap dump analysis.',
+        created_at: new Date(Date.now() - 3600000 * 8).toISOString()
+      },
+      {
+        id: 'note-005',
+        ticket_id: 'b51ea092-7819-4dc8-b1de-aa0918293847',
+        ticket_number: 'CYB-1005',
+        author_email: 'ops.user@cyberdesk.internal',
+        author: 'ops.user@cyberdesk.internal',
+        author_role: 'employee',
+        is_internal: false,
+        content: 'Conveyor gateway 172.16.20.15 offline on OT network. Sensor telemetry stopped reporting.',
+        text: 'Conveyor gateway 172.16.20.15 offline on OT network. Sensor telemetry stopped reporting.',
+        created_at: new Date(Date.now() - 3600000 * 23).toISOString()
+      },
+      {
+        id: 'note-005-b',
+        ticket_id: 'b51ea092-7819-4dc8-b1de-aa0918293847',
+        ticket_number: 'CYB-1005',
+        author_email: 'triage.chloe@cyberdesk.internal',
+        author: 'triage.chloe@cyberdesk.internal',
+        author_role: 'it_support',
+        is_internal: true,
+        content: 'Technician power-cycled gateway and reflashed firmware v2.4.1. Telemetry heartbeat restored.',
+        text: 'Technician power-cycled gateway and reflashed firmware v2.4.1. Telemetry heartbeat restored.',
+        created_at: new Date(Date.now() - 3600000 * 12).toISOString()
       },
       ...SEEDED_NOTES
     ];
@@ -230,13 +355,18 @@ class MockStore {
     }
 
     return results.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).map(ticket => {
+      const net = getDepartmentNetwork(ticket.department, ticket.ticket_number || ticket.id);
+      const ip_address = ticket.ip_address || net.ip_address;
+      const subnet = ticket.subnet || net.subnet;
+      const vlan = ticket.vlan || net.vlan;
+
       const notes = this.ticket_notes.filter(n => {
-        if (n.ticket_id !== ticket.id) return false;
+        if (n.ticket_id !== ticket.id && n.ticket_number !== ticket.ticket_number && n.ticket_id !== ticket.ticket_number) return false;
         // Internal notes hidden from standard employees
         if (role === ROLES.EMPLOYEE && n.is_internal) return false;
         return true;
       });
-      return { ...ticket, notes_count: notes.length };
+      return { ...ticket, ip_address, subnet, vlan, notes_count: notes.length };
     });
   }
 
@@ -260,16 +390,24 @@ class MockStore {
       throw err;
     }
 
+    const net = getDepartmentNetwork(ticket.department, ticket.ticket_number || ticket.id);
+    const ip_address = ticket.ip_address || net.ip_address;
+    const subnet = ticket.subnet || net.subnet;
+    const vlan = ticket.vlan || net.vlan;
+
     const notes = this.ticket_notes
-      .filter(n => n.ticket_id === ticket.id)
+      .filter(n => n.ticket_id === ticket.id || n.ticket_number === ticket.ticket_number || n.ticket_id === ticket.ticket_number)
       .filter(n => !(role === ROLES.EMPLOYEE && n.is_internal))
       .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 
-    return { ...ticket, notes };
+    return { ...ticket, ip_address, subnet, vlan, notes, notes_count: notes.length };
   }
 
   createTicket(data, role, email, department) {
     const ticketNumber = `CYB-${this.ticketCounter++}`;
+    const targetDept = data.department || department || 'Operations';
+    const net = getDepartmentNetwork(targetDept, ticketNumber);
+
     const newTicket = {
       id: `ticket-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       ticket_number: ticketNumber,
@@ -281,7 +419,10 @@ class MockStore {
       status: 'open',
       asset_tag: data.asset_tag,
       asset: data.asset_tag,
-      department: data.department || department || 'Operations',
+      ip_address: data.ip_address || net.ip_address,
+      subnet: data.subnet || net.subnet,
+      vlan: data.vlan || net.vlan,
+      department: targetDept,
       created_by: email,
       submitted_by: email,
       assigned_to: data.assigned_to || 'Unassigned',

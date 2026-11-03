@@ -386,6 +386,13 @@ setTimeout(async () => {
     assert(jsRes.status === 200, `Static JS /js/app.js serves 200 OK (Got ${jsRes.status})`);
     assert(jsRes.headers['content-type']?.includes('javascript'), 'JavaScript Content-Type verified');
 
+    // Static Logo and Favicon asset delivery
+    const logoRes = await request({ host: '127.0.0.1', port: 3000, path: '/logo.png', method: 'GET' });
+    assert(logoRes.status === 200, `Static Logo /logo.png serves 200 OK (Got ${logoRes.status})`);
+
+    const faviconRes = await request({ host: '127.0.0.1', port: 3000, path: '/favicon.png', method: 'GET' });
+    assert(faviconRes.status === 200, `Static Favicon /favicon.png serves 200 OK (Got ${faviconRes.status})`);
+
     // Root-level API fallback (for Vercel serverless functions where /api prefix is stripped)
     const strippedHealthRes = await request({ host: '127.0.0.1', port: 3000, path: '/health', method: 'GET' });
     assert(strippedHealthRes.status === 200, `/health fallback endpoint returns 200 OK (Got ${strippedHealthRes.status})`);
@@ -629,6 +636,8 @@ setTimeout(async () => {
     assert(indexHtml.includes('id="current-user-display"'), 'index.html contains #current-user-display user badge container');
     assert(indexHtml.includes('id="triage-table-body"'), 'index.html contains #triage-table-body');
     assert(indexHtml.includes('id="triage-cards-mobile"'), 'index.html contains #triage-cards-mobile');
+    assert(indexHtml.includes('href="/favicon.png"'), 'index.html contains favicon link referencing /favicon.png');
+    assert(indexHtml.includes('src="/logo.png"'), 'index.html header contains official logo img referencing /logo.png');
 
     // Simulate clean browser cold-load with empty localStorage
     const testStorage = {};

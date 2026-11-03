@@ -126,6 +126,9 @@ router.post(
           category: newTicket.category,
           priority: newTicket.priority,
           asset_tag: newTicket.asset_tag,
+          ip_address: newTicket.ip_address,
+          vlan: newTicket.vlan,
+          subnet: newTicket.subnet,
           attachments_count: (newTicket.attachments || []).length
         }
       });
@@ -173,7 +176,10 @@ router.patch(
           previous_status: oldStatus,
           new_status: status,
           department: ticket.department,
-          asset_tag: ticket.asset_tag
+          asset_tag: ticket.asset_tag,
+          ip_address: ticket.ip_address,
+          vlan: ticket.vlan,
+          subnet: ticket.subnet
         }
       });
 

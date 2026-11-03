@@ -4,7 +4,15 @@
 // =============================================================================
 
 const { USER_DIRECTORY, ROLES, findUserByEmail } = require('../data/users');
-const { SEEDED_TICKETS, SEEDED_NOTES, SEEDED_AUDIT_LOGS, DEPARTMENT_NETWORK_MAP, getDepartmentNetwork } = require('../data/tickets');
+const {
+  SEEDED_TICKETS,
+  SEEDED_NOTES,
+  SEEDED_AUDIT_LOGS,
+  DEPARTMENT_NETWORK_MAP,
+  getDepartmentNetwork,
+  resolveClientIP,
+  getNetworkByIP
+} = require('../data/tickets');
 
 function isSameActor(a, b) {
   if (!a || !b) return false;
@@ -271,43 +279,7 @@ class MockStore {
       ...SEEDED_NOTES
     ];
 
-    this.audit_logs = [
-      {
-        id: 'audit-001',
-        audit_id: 'AUD-1001',
-        action: 'TICKET_CREATED',
-        resource_type: 'ticket',
-        resource_id: 'CYB-1001',
-        target: 'CYB-1001',
-        actor_email: 'victor.stone@cyberdesk.internal',
-        actor: 'victor.stone@cyberdesk.internal',
-        actor_role: 'team_lead',
-        role: 'team_lead',
-        ip_address: '10.240.1.15',
-        user_agent: 'CyberDesk-Browser/2.4',
-        details: { department: 'IT Infrastructure', priority: 'critical', asset: 'SW-CORE-01' },
-        created_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-        timestamp: new Date(Date.now() - 3600000 * 5).toISOString()
-      },
-      {
-        id: 'audit-002',
-        audit_id: 'AUD-1002',
-        action: 'STATUS_CHANGED',
-        resource_type: 'ticket',
-        resource_id: 'CYB-1002',
-        target: 'CYB-1002',
-        actor_email: 'alex.agent@cyberdesk.internal',
-        actor: 'alex.agent@cyberdesk.internal',
-        actor_role: 'it_support',
-        role: 'it_support',
-        ip_address: '10.240.1.88',
-        user_agent: 'CyberDesk-Browser/2.4',
-        details: { old_status: 'open', new_status: 'in_progress', department: 'Finance' },
-        created_at: new Date(Date.now() - 3600000 * 1).toISOString(),
-        timestamp: new Date(Date.now() - 3600000 * 1).toISOString()
-      },
-      ...SEEDED_AUDIT_LOGS
-    ];
+    this.audit_logs = [...SEEDED_AUDIT_LOGS];
 
     this.ticketCounter = 2026;
   }
@@ -519,7 +491,28 @@ class MockStore {
       throw err;
     }
 
-    let logs = [...this.audit_logs];
+    let logs = this.audit_logs.map(l => {
+      const email = l.actor_email || l.actor || 'system';
+      const role = l.actor_role || l.role || 'system';
+      const dept = l.details?.department || l.department;
+      const clientIP = resolveClientIP(l.ip_address, email, dept, role, l.audit_id || l.id);
+      const net = getNetworkByIP(clientIP);
+      return {
+        ...l,
+        ip_address: clientIP,
+        vlan: net.vlan,
+        subnet: net.subnet,
+        department: net.department,
+        details: {
+          ...(l.details || {}),
+          ip_address: clientIP,
+          vlan: net.vlan,
+          subnet: net.subnet,
+          department: net.department
+        }
+      };
+    });
+
     if (action && action !== 'all') {
       logs = logs.filter(l => l.action === action);
     }
@@ -538,6 +531,20 @@ class MockStore {
   }
 
   addAuditLog(entry) {
+    const actorEmail = entry.actor_email || entry.actor || 'system';
+    const actorRole = entry.actor_role || entry.role || 'system';
+    const dept = entry.details?.department || entry.department;
+    const clientIP = resolveClientIP(entry.ip_address, actorEmail, dept, actorRole);
+    const net = getNetworkByIP(clientIP);
+
+    const enrichedDetails = {
+      ...(entry.details || {}),
+      ip_address: clientIP,
+      vlan: net.vlan,
+      subnet: net.subnet,
+      department: net.department
+    };
+
     const log = {
       id: `audit-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
       audit_id: `AUD-${Date.now().toString().slice(-6)}`,
@@ -545,13 +552,16 @@ class MockStore {
       resource_type: entry.resource_type || 'system',
       resource_id: entry.resource_id || 'N/A',
       target: entry.resource_id || 'N/A',
-      actor_email: entry.actor_email || 'system',
-      actor: entry.actor_email || 'system',
-      actor_role: entry.actor_role || 'system',
-      role: entry.actor_role || 'system',
-      ip_address: entry.ip_address || '127.0.0.1',
-      user_agent: entry.user_agent || 'Unknown',
-      details: entry.details || {},
+      actor_email: actorEmail,
+      actor: actorEmail,
+      actor_role: actorRole,
+      role: actorRole,
+      department: net.department,
+      ip_address: clientIP,
+      vlan: net.vlan,
+      subnet: net.subnet,
+      user_agent: entry.user_agent || 'CyberDesk-Client/3.0 (Security Console)',
+      details: enrichedDetails,
       created_at: new Date().toISOString(),
       timestamp: new Date().toISOString()
     };

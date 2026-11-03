@@ -844,7 +844,7 @@ function renderAuditLogs() {
                       (log.action || '').includes('BREACH');
 
       return `
-        <tr class="hover:bg-slate-800/40 border-b border-slate-800/50 transition font-mono text-[11px] ${isAlert ? 'bg-rose-950/20' : ''}">
+        <tr data-audit-id="${log.id || log.audit_id}" class="audit-row hover:bg-slate-800/60 border-b border-slate-800/50 transition font-mono text-[11px] cursor-pointer ${isAlert ? 'bg-rose-950/20' : ''}">
           <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">
             ${new Date(log.created_at).toLocaleTimeString()}
           </td>
@@ -857,11 +857,14 @@ function renderAuditLogs() {
             ${CyberSecurity.sanitizeHTML(log.resource_id || log.resource_type)}
           </td>
           <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">
-            <div class="text-slate-200">${CyberSecurity.sanitizeHTML(log.actor_email)}</div>
+            <div class="text-slate-200 font-semibold">${CyberSecurity.sanitizeHTML(log.actor_email)}</div>
             <div class="text-[10px] text-slate-500 font-sans">${CyberSecurity.sanitizeHTML(log.actor_role)}</div>
           </td>
-          <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">
-            ${CyberSecurity.sanitizeHTML(log.ip_address)}
+          <td class="py-2.5 px-3 whitespace-nowrap">
+            <span class="text-cyan-400 font-bold bg-cyan-950/40 px-2 py-0.5 rounded border border-cyan-800/50 flex items-center gap-1 w-fit">
+              <i data-lucide="network" class="w-3 h-3 text-cyan-400"></i> ${CyberSecurity.sanitizeHTML(log.ip_address)}
+            </span>
+            <span class="text-[10px] text-slate-400 block mt-0.5">${CyberSecurity.sanitizeHTML(log.vlan || log.details?.vlan || '')}</span>
           </td>
           <td class="py-2.5 px-3 text-slate-400 max-w-xs truncate" title="${CyberSecurity.sanitizeHTML(JSON.stringify(log.details))}">
             ${CyberSecurity.sanitizeHTML(JSON.stringify(log.details))}
@@ -872,13 +875,13 @@ function renderAuditLogs() {
   }
 
   if (mobileAuditCards) {
-    mobileAuditCards.innerHTML = state.auditLogs.slice(0, 40).map(log => {
+    mobileAuditCards.innerHTML = state.auditLogs.slice(0, 50).map(log => {
       const isAlert = (log.action || '').includes('UNAUTHORIZED') ||
                       (log.action || '').includes('DENIED') ||
                       (log.action || '').includes('BREACH');
 
       return `
-        <div class="cyber-card p-3 rounded-xl space-y-1.5 font-mono text-[11px] ${isAlert ? 'bg-rose-950/25 border-rose-500/40' : ''}">
+        <div data-audit-id="${log.id || log.audit_id}" class="audit-card-mobile cyber-card p-3.5 rounded-xl space-y-2 font-mono text-[11px] cursor-pointer hover:border-cyan-500/50 transition ${isAlert ? 'bg-rose-950/25 border-rose-500/40' : ''}">
           <div class="flex items-center justify-between gap-2">
             <span class="px-2 py-0.5 rounded font-bold ${isAlert ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-cyan-400'}">
               ${CyberSecurity.sanitizeHTML(log.action)}
@@ -886,12 +889,138 @@ function renderAuditLogs() {
             <span class="text-slate-400 text-[10px]">${new Date(log.created_at).toLocaleTimeString()}</span>
           </div>
           <div class="text-slate-300 font-semibold truncate">Target: ${CyberSecurity.sanitizeHTML(log.resource_id || log.resource_type)}</div>
-          <div class="text-slate-400 text-[10px] truncate">Actor: ${CyberSecurity.sanitizeHTML(log.actor_email)} (${CyberSecurity.sanitizeHTML(log.actor_role)}) • IP: ${CyberSecurity.sanitizeHTML(log.ip_address)}</div>
+          <div class="flex items-center justify-between text-[10px] pt-1 border-t border-slate-800/60">
+            <span class="text-cyan-400 bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-800/50 flex items-center gap-1">
+              <i data-lucide="network" class="w-3 h-3"></i> ${CyberSecurity.sanitizeHTML(log.ip_address)}
+            </span>
+            <span class="text-slate-400 truncate max-w-[140px]">${CyberSecurity.sanitizeHTML(log.vlan || log.details?.vlan || '')}</span>
+          </div>
+          <div class="text-slate-400 text-[10px] truncate">Actor: ${CyberSecurity.sanitizeHTML(log.actor_email)} (${CyberSecurity.sanitizeHTML(log.actor_role)})</div>
           <div class="text-slate-500 text-[10px] truncate" title="${CyberSecurity.sanitizeHTML(JSON.stringify(log.details))}">Telemetry: ${CyberSecurity.sanitizeHTML(JSON.stringify(log.details))}</div>
         </div>
       `;
     }).join('');
   }
+}
+
+// -----------------------------------------------------------------------------
+// SIEM Audit Event Inspector Modal
+// -----------------------------------------------------------------------------
+function openAuditDetailModal(auditId) {
+  const log = state.auditLogs.find(l => l.id === auditId || l.audit_id === auditId);
+  if (!log) return;
+
+  const modal = document.getElementById('audit-modal');
+  const content = document.getElementById('audit-modal-content');
+  if (!modal || !content) return;
+
+  const isAlert = (log.action || '').includes('UNAUTHORIZED') ||
+                  (log.action || '').includes('DENIED') ||
+                  (log.action || '').includes('BREACH') ||
+                  (log.action || '').includes('ALERT');
+
+  const dept = log.department || log.details?.department || 'Finance';
+  const vlan = log.vlan || log.details?.vlan || 'VLAN 10 (CORE-MGMT)';
+  const subnet = log.subnet || log.details?.subnet || '10.20.10.0/24';
+
+  content.innerHTML = `
+    <div class="flex items-start justify-between border-b border-slate-800 pb-4 mb-4 gap-3">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 mb-2 flex-wrap">
+          <span class="font-mono text-xs font-bold text-cyan-400">${CyberSecurity.sanitizeHTML(log.audit_id || log.id)}</span>
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono ${isAlert ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 glow-critical' : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'}">
+            ${CyberSecurity.sanitizeHTML(log.action)}
+          </span>
+          <span class="font-mono text-xs bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-500/40 text-cyan-300 flex items-center gap-1">
+            <i data-lucide="network" class="w-3.5 h-3.5 text-cyan-400"></i> ${CyberSecurity.sanitizeHTML(log.ip_address)}
+          </span>
+          <span class="font-mono text-xs bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-slate-300">
+            ${CyberSecurity.sanitizeHTML(vlan)}
+          </span>
+        </div>
+        <h2 class="text-base sm:text-lg font-bold text-slate-100 flex items-center gap-2">
+          <span>Target:</span> <span class="font-mono text-cyan-300">${CyberSecurity.sanitizeHTML(log.resource_id || log.resource_type)}</span>
+        </h2>
+      </div>
+      <button type="button" id="close-audit-modal-btn" class="text-slate-400 hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-800 transition shrink-0">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <div class="space-y-4">
+      <!-- 4-Stat Metric Grid -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="cyber-card p-3 rounded-xl">
+          <div class="text-[10px] uppercase font-semibold text-slate-400">Security Outcome</div>
+          <div class="text-xs font-mono font-bold mt-1 ${isAlert ? 'text-rose-400' : 'text-emerald-400'}">
+            ${log.details?.status ? `HTTP ${log.details.status}` : (isAlert ? 'BLOCKED' : 'COMMITTED')}
+          </div>
+        </div>
+        <div class="cyber-card p-3 rounded-xl">
+          <div class="text-[10px] uppercase font-semibold text-slate-400">Subnet CIDR</div>
+          <div class="text-xs font-mono font-bold text-slate-200 mt-1">${CyberSecurity.sanitizeHTML(subnet)}</div>
+        </div>
+        <div class="cyber-card p-3 rounded-xl">
+          <div class="text-[10px] uppercase font-semibold text-slate-400">Department Scope</div>
+          <div class="text-xs font-semibold text-cyan-300 mt-1 truncate">${CyberSecurity.sanitizeHTML(dept)}</div>
+        </div>
+        <div class="cyber-card p-3 rounded-xl">
+          <div class="text-[10px] uppercase font-semibold text-slate-400">Severity Tier</div>
+          <div class="text-xs font-mono font-bold mt-1 ${isAlert ? 'text-rose-400' : 'text-blue-400'}">
+            ${CyberSecurity.sanitizeHTML(log.details?.severity || (isAlert ? 'HIGH' : 'NORMAL'))}
+          </div>
+        </div>
+      </div>
+
+      <!-- Actor & Event Details -->
+      <div class="cyber-card p-4 rounded-xl space-y-2.5 text-xs">
+        <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1 flex items-center justify-between">
+          <span>Actor Context & Signatures</span>
+          <span class="font-mono text-[10px] text-slate-500">${new Date(log.created_at).toLocaleString()}</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-300 font-mono text-[11px]">
+          <div><span class="text-slate-500">Actor Identity:</span> <span class="text-slate-200 font-bold">${CyberSecurity.sanitizeHTML(log.actor_email)}</span></div>
+          <div><span class="text-slate-500">Role Clearance:</span> <span class="text-cyan-300 uppercase">${CyberSecurity.sanitizeHTML(log.actor_role)}</span></div>
+          <div><span class="text-slate-500">User Agent:</span> <span class="text-slate-300 text-[10px] truncate block">${CyberSecurity.sanitizeHTML(log.user_agent || 'Unknown')}</span></div>
+          <div><span class="text-slate-500">Timestamp (UTC):</span> <span class="text-slate-400 text-[10px]">${new Date(log.created_at).toISOString()}</span></div>
+        </div>
+      </div>
+
+      <!-- Raw Ingested Telemetry JSON Block -->
+      <div class="cyber-card p-4 rounded-xl space-y-2">
+        <div class="flex items-center justify-between">
+          <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5 font-mono">
+            <i data-lucide="file-json" class="w-4 h-4 text-cyan-400"></i>
+            <span>Ingested Telemetry Payload (JSON)</span>
+          </div>
+          <button type="button" id="copy-audit-json-btn" class="px-2.5 py-1 text-[11px] font-mono rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center gap-1">
+            <i data-lucide="copy" class="w-3 h-3"></i> Copy Payload
+          </button>
+        </div>
+        <pre class="bg-slate-950 p-3 rounded-lg border border-slate-800 text-[11px] font-mono text-cyan-300 overflow-x-auto max-h-56 leading-relaxed select-all"><code>${CyberSecurity.sanitizeHTML(JSON.stringify(log, null, 2))}</code></pre>
+      </div>
+    </div>
+  `;
+
+  const closeBtn = document.getElementById('close-audit-modal-btn');
+  if (closeBtn) closeBtn.addEventListener('click', closeAuditDetailModal);
+
+  const copyBtn = document.getElementById('copy-audit-json-btn');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(JSON.stringify(log, null, 2));
+      showToast('SIEM Telemetry JSON copied to clipboard.', 'success');
+    });
+  }
+
+  modal.classList.remove('hidden');
+  if (window.lucide) lucide.createIcons({ root: content });
+}
+
+function closeAuditDetailModal() {
+  const modal = document.getElementById('audit-modal');
+  if (modal) modal.classList.add('hidden');
+}
 }
 
 // -----------------------------------------------------------------------------
@@ -1624,6 +1753,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
+  // Event Delegation: SIEM Audit Trail Table (Universal Row click to popup)
+  const auditBody = document.getElementById('audit-table-body');
+  if (auditBody) {
+    auditBody.addEventListener('click', (e) => {
+      const row = e.target.closest('tr[data-audit-id]');
+      if (row && row.dataset.auditId) {
+        openAuditDetailModal(row.dataset.auditId);
+      }
+    });
+  }
+
+  // Event Delegation: SIEM Audit Mobile Cards (Universal Card tap to popup)
+  const mobileAudit = document.getElementById('audit-cards-mobile');
+  if (mobileAudit) {
+    mobileAudit.addEventListener('click', (e) => {
+      const card = e.target.closest('.audit-card-mobile[data-audit-id]');
+      if (card && card.dataset.auditId) {
+        openAuditDetailModal(card.dataset.auditId);
+      }
+    });
+  }
+
   // Event Delegation: Staged Attachment Removal
   const stagedList = document.getElementById('staged-files-list');
   if (stagedList) {
@@ -1638,7 +1789,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Backdrop Modal Dismiss
   window.addEventListener('click', (e) => {
     const ticketModal = document.getElementById('ticket-modal');
+    const auditModal = document.getElementById('audit-modal');
     if (e.target === ticketModal) closeTicketDetailModal();
+    if (e.target === auditModal) closeAuditDetailModal();
     if (e.target === loginModal) loginModal.classList.add('hidden');
     if (e.target === xssModal) xssModal.classList.add('hidden');
   });
@@ -1647,6 +1800,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeTicketDetailModal();
+      closeAuditDetailModal();
       if (loginModal) loginModal.classList.add('hidden');
       if (xssModal) xssModal.classList.add('hidden');
     }

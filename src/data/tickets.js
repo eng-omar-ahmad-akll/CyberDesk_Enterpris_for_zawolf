@@ -1233,152 +1233,24 @@ const SEEDED_NOTES = [
   }
 ];
 
-const SEEDED_AUDIT_LOGS = [
-  {
-    id: 'aud-2001',
-    audit_id: 'AUD-2001',
-    action: 'TICKET_CREATED',
-    resource_type: 'ticket',
-    resource_id: 'CYB-2001',
-    target: 'CYB-2001',
-    actor_email: 'finance.user@cyberdesk.internal',
-    actor_role: 'employee',
-    ip_address: '10.20.10.45',
-    user_agent: 'CyberDesk-Client/3.0 (Windows NT 10.0; Win64; x64)',
-    details: { department: 'Finance', priority: 'critical', asset: 'SWIFT-GW-01', vlan: 'VLAN 20 (FIN-SEC)' },
-    created_at: new Date(Date.now() - 3600000 * 2).toISOString()
-  },
-  {
-    id: 'aud-2002',
-    audit_id: 'AUD-2002',
-    action: 'STATUS_CHANGED',
-    resource_type: 'ticket',
-    resource_id: 'CYB-2002',
-    target: 'CYB-2002',
-    actor_email: 'alex.agent@cyberdesk.internal',
-    actor_role: 'it_support',
-    ip_address: '10.100.1.254',
-    user_agent: 'CyberDesk-Client/3.0 (Macintosh; Intel Mac OS X 10_15_7)',
-    details: { old_status: 'open', new_status: 'in_progress', department: 'Finance' },
-    created_at: new Date(Date.now() - 3600000 * 3).toISOString()
-  },
-  {
-    id: 'aud-2006',
-    audit_id: 'AUD-2006',
-    action: 'TICKET_CREATED',
-    resource_type: 'ticket',
-    resource_id: 'CYB-2006',
-    target: 'CYB-2006',
-    actor_email: 'cyber.user@cyberdesk.internal',
-    actor_role: 'employee',
-    ip_address: '10.50.100.12',
-    user_agent: 'CyberDesk-Client/3.0 (Linux x86_64)',
-    details: { department: 'Cyber Security', priority: 'critical', asset: 'DC-ROOT-PRIMARY', vlan: 'VLAN 50 (SOC-ISOLATED)' },
-    created_at: new Date(Date.now() - 3600000 * 3).toISOString()
-  },
-  {
-    id: 'aud-2011',
-    audit_id: 'AUD-2011',
-    action: 'TICKET_CREATED',
-    resource_type: 'ticket',
-    resource_id: 'CYB-2011',
-    target: 'CYB-2011',
-    actor_email: 'infra.user@cyberdesk.internal',
-    actor_role: 'employee',
-    ip_address: '10.100.1.254',
-    user_agent: 'CyberDesk-Client/3.0 (Windows NT 10.0; Win64; x64)',
-    details: { department: 'IT Infrastructure', priority: 'critical', asset: 'SW-CORE-01', vlan: 'VLAN 100 (CORE-MGMT)' },
-    created_at: new Date(Date.now() - 3600000 * 4).toISOString()
-  },
-  {
-    id: 'aud-2016',
-    audit_id: 'AUD-2016',
-    action: 'TICKET_CREATED',
-    resource_type: 'ticket',
-    resource_id: 'CYB-2016',
-    target: 'CYB-2016',
-    actor_email: 'dev.user@cyberdesk.internal',
-    actor_role: 'employee',
-    ip_address: '192.168.50.88',
-    user_agent: 'CyberDesk-Client/3.0 (Darwin x86_64)',
-    details: { department: 'Software Development', priority: 'critical', asset: 'K8S-INGRESS-01', vlan: 'VLAN 150 (DEV-SANDBOX)' },
-    created_at: new Date(Date.now() - 3600000 * 5).toISOString()
-  },
-  {
-    id: 'aud-2021',
-    audit_id: 'AUD-2021',
-    action: 'TICKET_CREATED',
-    resource_type: 'ticket',
-    resource_id: 'CYB-2021',
-    target: 'CYB-2021',
-    actor_email: 'ops.user@cyberdesk.internal',
-    actor_role: 'employee',
-    ip_address: '172.16.20.15',
-    user_agent: 'CyberDesk-Client/3.0 (Windows NT 10.0; Win64; x64)',
-    details: { department: 'Operations', priority: 'critical', asset: 'IOT-FREEZER-4A', vlan: 'VLAN 200 (OT-FACILITIES)' },
-    created_at: new Date(Date.now() - 3600000 * 3).toISOString()
-  },
-  {
-    id: 'aud-2099',
-    audit_id: 'AUD-2099',
-    action: 'NOTE_ADDED',
-    resource_type: 'note',
-    resource_id: 'CYB-2006',
-    target: 'CYB-2006',
-    actor_email: 'marcus.secadmin@cyberdesk.internal',
-    actor_role: 'sec_admin',
-    ip_address: '10.50.100.1',
-    user_agent: 'CyberDesk-Client/3.0 (Security Console)',
-    details: { note_id: 'note-2006-3', is_internal: true },
-    created_at: new Date(Date.now() - 3600000 * 1).toISOString()
-  }
-];
+const {
+  DEPARTMENT_NETWORK_MAP,
+  getActorDepartment,
+  getActorIP,
+  resolveClientIP,
+  getDepartmentNetwork,
+  getNetworkByIP
+} = require('../services/networkService');
 
-const DEPARTMENT_NETWORK_MAP = {
-  'Finance': {
-    subnet: '10.20.10.0/24',
-    vlan: 'VLAN 20 (FIN-SEC)',
-    ip_prefix: '10.20.10.'
-  },
-  'Cyber Security': {
-    subnet: '10.50.100.0/24',
-    vlan: 'VLAN 50 (SOC-ISOLATED)',
-    ip_prefix: '10.50.100.'
-  },
-  'IT Infrastructure': {
-    subnet: '10.100.1.0/24',
-    vlan: 'VLAN 100 (CORE-MGMT)',
-    ip_prefix: '10.100.1.'
-  },
-  'Software Development': {
-    subnet: '192.168.50.0/24',
-    vlan: 'VLAN 150 (DEV-SANDBOX)',
-    ip_prefix: '192.168.50.'
-  },
-  'Operations': {
-    subnet: '172.16.20.0/24',
-    vlan: 'VLAN 200 (OT-FACILITIES)',
-    ip_prefix: '172.16.20.'
-  }
-};
-
-function getDepartmentNetwork(department, ticketKey = '0') {
-  const normDept = Object.keys(DEPARTMENT_NETWORK_MAP).find(
-    d => d.toLowerCase() === (department || '').toLowerCase()
-  ) || 'Operations';
-  const conf = DEPARTMENT_NETWORK_MAP[normDept];
-  const numMatches = String(ticketKey || '').match(/\d+/g);
-  const offset = numMatches ? (parseInt(numMatches.join(''), 10) % 240) + 10 : 25;
-  return {
-    ip_address: `${conf.ip_prefix}${offset}`,
-    subnet: conf.subnet,
-    vlan: conf.vlan
-  };
-}
+const { SEEDED_AUDIT_LOGS } = require('./auditLogs');
 
 module.exports = {
   DEPARTMENT_NETWORK_MAP,
+  getActorDepartment,
+  getActorIP,
+  resolveClientIP,
   getDepartmentNetwork,
+  getNetworkByIP,
   SEEDED_TICKETS,
   SEEDED_NOTES,
   SEEDED_AUDIT_LOGS

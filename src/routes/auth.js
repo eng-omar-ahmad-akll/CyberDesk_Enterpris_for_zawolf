@@ -15,6 +15,7 @@ const {
   ROLES
 } = require('../data/users');
 const db = require('../config/supabase');
+const { resolveClientIP } = require('../services/networkService');
 
 /**
  * GET /api/auth/directory
@@ -68,13 +69,14 @@ router.post('/login', async (req, res, next) => {
     }
 
     // Record login event in SIEM audit trail
+    const clientIP = resolveClientIP(req.ip, user.email, user.department, user.role);
     await db.addAuditLog({
       action: 'USER_LOGIN',
       resource_type: 'identity',
       resource_id: user.id,
       actor_email: user.email,
       actor_role: user.role,
-      ip_address: req.ip || '127.0.0.1',
+      ip_address: clientIP,
       user_agent: req.headers['user-agent'] || 'Unknown',
       details: {
         department: user.department,

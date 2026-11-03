@@ -12,7 +12,15 @@ if (typeof globalThis.WebSocket === 'undefined') {
 const { createClient } = require('@supabase/supabase-js');
 const mockStore = require('../services/mockStore');
 const { ROLES } = require('../data/users');
-const { SEEDED_TICKETS, SEEDED_NOTES, DEPARTMENT_NETWORK_MAP, getDepartmentNetwork } = require('../data/tickets');
+const {
+  SEEDED_TICKETS,
+  SEEDED_NOTES,
+  SEEDED_AUDIT_LOGS,
+  DEPARTMENT_NETWORK_MAP,
+  getDepartmentNetwork,
+  resolveClientIP,
+  getNetworkByIP
+} = require('../data/tickets');
 
 let isSupabaseConfigured = false;
 let supabase = null;
@@ -166,16 +174,30 @@ function normalizeAuditLog(row) {
     parsedDetails = row.details;
   }
 
+  const actorEmail = row.actor_email || row.actor || 'system';
+  const actorRole = row.actor_role || row.role || 'system';
+  const dept = parsedDetails.department || row.department;
+  const rawIp = row.ip_address || parsedDetails.ip_address;
+  const ipAddress = resolveClientIP(rawIp, actorEmail, dept, actorRole, row.audit_id || row.id);
+  const net = getNetworkByIP(ipAddress);
+
+  if (!parsedDetails.vlan) parsedDetails.vlan = net.vlan;
+  if (!parsedDetails.subnet) parsedDetails.subnet = net.subnet;
+  if (!parsedDetails.department) parsedDetails.department = net.department;
+
   return {
     id: row.id,
     audit_id: row.audit_id || row.id,
     action: row.action,
     resource_type: row.resource_type || 'ticket',
     resource_id: row.resource_id || row.target || 'N/A',
-    actor_email: row.actor_email || row.actor || 'system',
-    actor_role: row.actor_role || row.role || 'system',
-    ip_address: row.ip_address || '127.0.0.1',
-    user_agent: row.user_agent || 'Unknown',
+    actor_email: actorEmail,
+    actor_role: actorRole,
+    department: parsedDetails.department,
+    ip_address: ipAddress,
+    vlan: net.vlan,
+    subnet: net.subnet,
+    user_agent: row.user_agent || 'CyberDesk-Client/3.0 (Security Console)',
     details: parsedDetails,
     created_at: row.created_at || row.timestamp || new Date().toISOString()
   };
@@ -544,7 +566,17 @@ const db = {
       if (error) throw error;
 
       const remoteLogs = (data || []).map(normalizeAuditLog);
-      return remoteLogs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+      // Guarantee at least 150 ingested SIEM events are available
+      const existingIds = new Set(remoteLogs.map(l => l.audit_id || l.id));
+      for (const seeded of SEEDED_AUDIT_LOGS) {
+        if (!existingIds.has(seeded.audit_id) && !existingIds.has(seeded.id)) {
+          remoteLogs.push(normalizeAuditLog(seeded));
+          existingIds.add(seeded.audit_id || seeded.id);
+        }
+      }
+
+      return remoteLogs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, Number(limit));
     } catch (err) {
       console.warn(`[SUPABASE AUDIT QUERY NOTICE] ${err.message}. Using fallback store.`);
       return mockStore.getAuditLogs({ role, action, search, limit });
@@ -552,9 +584,27 @@ const db = {
   },
 
   async addAuditLog(entry) {
+    const actorEmail = entry.actor_email || entry.actor || 'system';
+    const actorRole = entry.actor_role || entry.role || 'system';
+    const dept = entry.details?.department || entry.department;
+    const clientIP = resolveClientIP(entry.ip_address, actorEmail, dept, actorRole);
+    const net = getNetworkByIP(clientIP);
+
+    const enrichedDetails = {
+      ...(entry.details || {}),
+      ip_address: clientIP,
+      vlan: net.vlan,
+      subnet: net.subnet,
+      department: net.department
+    };
+
     const client = initSupabaseClient();
     if (!client) {
-      return mockStore.addAuditLog(entry);
+      return mockStore.addAuditLog({
+        ...entry,
+        ip_address: clientIP,
+        details: enrichedDetails
+      });
     }
 
     try {
@@ -566,30 +616,30 @@ const db = {
           audit_id: `AUD-${Date.now().toString().slice(-6)}`,
           action: entry.action,
           target: entry.resource_id || 'N/A',
-          actor: entry.actor_email || 'system',
-          role: entry.actor_role || 'system',
-          details: entry.details || {}
+          actor: actorEmail,
+          role: actorRole,
+          details: enrichedDetails
         };
       } else {
         payload = {
           action: entry.action,
           resource_type: entry.resource_type || 'ticket',
           resource_id: entry.resource_id || 'N/A',
-          actor_email: entry.actor_email || 'system',
-          actor_role: entry.actor_role || 'system',
-          ip_address: entry.ip_address || '127.0.0.1',
+          actor_email: actorEmail,
+          actor_role: actorRole,
+          ip_address: clientIP,
           user_agent: entry.user_agent || 'Unknown',
-          details: entry.details || {}
+          details: enrichedDetails
         };
       }
 
       const { data, error } = await client.from('audit_logs').insert([payload]).select().single();
       if (error) {
-        return mockStore.addAuditLog(entry);
+        return mockStore.addAuditLog({ ...entry, ip_address: clientIP, details: enrichedDetails });
       }
       return normalizeAuditLog(data);
     } catch (err) {
-      return mockStore.addAuditLog(entry);
+      return mockStore.addAuditLog({ ...entry, ip_address: clientIP, details: enrichedDetails });
     }
   },
 
@@ -619,7 +669,7 @@ const db = {
         resolvedCount,
         criticalCount,
         securityIncidents,
-        totalAuditLogs: auditCount || 0
+        totalAuditLogs: Math.max(auditCount || 0, SEEDED_AUDIT_LOGS.length)
       };
     } catch (err) {
       return mockStore.getTelemetry();

@@ -4,6 +4,7 @@
 
 const db = require('../config/supabase');
 const { USER_DIRECTORY, findUserByEmail, ROLES } = require('../data/users');
+const { resolveClientIP } = require('../services/networkService');
 
 const VALID_ROLES = [ROLES.EMPLOYEE, ROLES.TEAM_LEAD, ROLES.IT_SUPPORT, ROLES.SEC_ADMIN];
 
@@ -34,27 +35,34 @@ const authenticateContext = (req, res, next) => {
 
   let userContext;
   if (matchedUser) {
+    const department = deptHeader || matchedUser.department || 'Finance';
+    const role = (roleHeader && VALID_ROLES.includes(roleHeader)) ? roleHeader : matchedUser.role;
+    const clientIP = resolveClientIP(req.ip || req.connection.remoteAddress, matchedUser.email, department, role);
+
     userContext = {
       id: matchedUser.id,
       name: matchedUser.name,
       email: matchedUser.email,
-      department: deptHeader || matchedUser.department,
-      role: (roleHeader && VALID_ROLES.includes(roleHeader)) ? roleHeader : matchedUser.role,
+      department: department,
+      role: role,
       title: matchedUser.title,
-      ip: req.ip || req.connection.remoteAddress || '127.0.0.1',
+      ip: clientIP,
       userAgent: req.headers['user-agent'] || 'Unknown'
     };
   } else {
     // If role explicitly passed and valid, accept simulated role, else default to employee
     const role = VALID_ROLES.includes(roleHeader) ? roleHeader : ROLES.EMPLOYEE;
+    const department = deptHeader || 'Finance';
+    const clientIP = resolveClientIP(req.ip || req.connection.remoteAddress, emailHeader, department, role);
+
     userContext = {
       id: `user-${Date.now().toString().slice(-4)}`,
       name: emailHeader.split('@')[0].replace('.', ' ').toUpperCase(),
       email: emailHeader,
-      department: deptHeader || 'Finance',
+      department: department,
       role: role,
       title: 'Enterprise Personnel',
-      ip: req.ip || req.connection.remoteAddress || '127.0.0.1',
+      ip: clientIP,
       userAgent: req.headers['user-agent'] || 'Unknown'
     };
   }

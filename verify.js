@@ -286,11 +286,11 @@ setTimeout(async () => {
 
     assert(leadAuditRes.status === 403, `Non-SecAdmin denied SIEM audit access with 403 (Got ${leadAuditRes.status})`);
 
-    // SecAdmin retrieves SIEM audit logs
+    // SecAdmin retrieves SIEM audit logs (requesting full 150 ingested telemetry events)
     const secAuditRes = await request({
       host: '127.0.0.1',
       port: 3000,
-      path: '/api/audit-logs',
+      path: '/api/audit-logs?limit=150',
       method: 'GET',
       headers: {
         'x-user-role': 'sec_admin',
@@ -300,7 +300,24 @@ setTimeout(async () => {
     });
 
     assert(secAuditRes.status === 200, `SecAdmin retrieved SIEM audit logs (Got ${secAuditRes.status})`);
-    assert(Array.isArray(secAuditRes.body?.data) && secAuditRes.body.data.length > 0, 'SIEM audit records present in immutable log');
+    const logs = secAuditRes.body?.data || [];
+    assert(Array.isArray(logs) && logs.length >= 150, `SIEM contains full >= 150 ingested audit events (Got ${logs.length})`);
+
+    // Strict Zero-127.0.0.1 Verification
+    const hasLocalhost = logs.some(l => (l.ip_address || '').includes('127.0.0.1') || (l.ip_address || '').startsWith('127.'));
+    assert(!hasLocalhost, 'SIEM Audit Trail strictly contains ZERO 127.0.0.1 occurrences (100% Departmental VLAN IPs)');
+
+    // Verify all 5 Department Subnets represented in SIEM Audit Trail
+    const hasFinIP = logs.some(l => (l.ip_address || '').startsWith('10.20.10.'));
+    const hasCyberIP = logs.some(l => (l.ip_address || '').startsWith('10.50.100.'));
+    const hasInfraIP = logs.some(l => (l.ip_address || '').startsWith('10.100.1.'));
+    const hasDevIP = logs.some(l => (l.ip_address || '').startsWith('192.168.50.'));
+    const hasOpsIP = logs.some(l => (l.ip_address || '').startsWith('172.16.20.'));
+    assert(hasFinIP && hasCyberIP && hasInfraIP && hasDevIP && hasOpsIP, 'SIEM audit records actively reflect all 5 Department VLAN subnets');
+
+    // Verify live created ticket audit log carried authentic departmental IP (not localhost)
+    const liveCreatedLog = logs.find(l => l.action === 'TICKET_CREATED' && l.actor_email === 'finance.user@cyberdesk.internal');
+    assert(liveCreatedLog && liveCreatedLog.ip_address.startsWith('10.20.10.'), `Live action audit log assigned Finance subnet IP (Got ${liveCreatedLog?.ip_address})`);
 
     // SecAdmin streams CSV export
     const csvExportRes = await request({
@@ -510,7 +527,13 @@ setTimeout(async () => {
     const htmlRes = await request({ host: '127.0.0.1', port: 3000, path: '/', method: 'GET' });
     assert(htmlRes.raw?.includes('triage-cards-mobile'), 'HTML contains dedicated mobile triage cards container');
     assert(htmlRes.raw?.includes('audit-cards-mobile'), 'HTML contains dedicated mobile SIEM audit cards container');
+    assert(htmlRes.raw?.includes('audit-modal'), 'HTML contains dedicated SIEM Event Inspector modal (Universal popup)');
+    assert(htmlRes.raw?.includes('ticket-modal'), 'HTML contains dedicated Ticket Inspector modal');
     assert(htmlRes.raw?.includes('viewport'), 'HTML includes mobile responsive viewport configuration');
+
+    const jsRespRes = await request({ host: '127.0.0.1', port: 3000, path: '/js/app.js', method: 'GET' });
+    assert(jsRespRes.raw?.includes('openAuditDetailModal'), 'JavaScript includes openAuditDetailModal handler');
+    assert(jsRespRes.raw?.includes('openTicketDetailModal'), 'JavaScript includes openTicketDetailModal handler');
 
     const cssRespRes = await request({ host: '127.0.0.1', port: 3000, path: '/css/custom.css', method: 'GET' });
     assert(cssRespRes.raw?.includes('no-scrollbar'), 'CSS includes no-scrollbar mobile swipe utility');

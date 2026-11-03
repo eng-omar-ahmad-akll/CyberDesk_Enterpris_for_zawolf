@@ -4,6 +4,7 @@
 // =============================================================================
 
 const { USER_DIRECTORY, ROLES, findUserByEmail } = require('../data/users');
+const { SEEDED_TICKETS, SEEDED_NOTES, SEEDED_AUDIT_LOGS } = require('../data/tickets');
 
 function isSameActor(a, b) {
   if (!a || !b) return false;
@@ -115,7 +116,8 @@ class MockStore {
         attachments: [],
         created_at: new Date(Date.now() - 3600000 * 24).toISOString(),
         updated_at: new Date(Date.now() - 3600000 * 6).toISOString()
-      }
+      },
+      ...SEEDED_TICKETS
     ];
 
     this.ticket_notes = [
@@ -140,7 +142,8 @@ class MockStore {
         content: 'Supervisor Approval Granted: Verified Alice Morgan is authorized to execute recovery key rotation.',
         text: 'Supervisor Approval Granted: Verified Alice Morgan is authorized to execute recovery key rotation.',
         created_at: new Date(Date.now() - 3600000 * 2).toISOString()
-      }
+      },
+      ...SEEDED_NOTES
     ];
 
     this.audit_logs = [
@@ -177,10 +180,11 @@ class MockStore {
         details: { old_status: 'open', new_status: 'in_progress', department: 'Finance' },
         created_at: new Date(Date.now() - 3600000 * 1).toISOString(),
         timestamp: new Date(Date.now() - 3600000 * 1).toISOString()
-      }
+      },
+      ...SEEDED_AUDIT_LOGS
     ];
 
-    this.ticketCounter = 1006;
+    this.ticketCounter = 2026;
   }
 
   // ---------------------------------------------------------------------------

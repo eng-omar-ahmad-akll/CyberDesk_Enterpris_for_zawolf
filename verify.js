@@ -401,8 +401,123 @@ setTimeout(async () => {
     assert(vercelRewriteRes.status === 200, `Vercel x-matched-path rewrite to /api/index.js recovers /api/auth/directory (Got ${vercelRewriteRes.status})`);
     assert(vercelRewriteRes.body?.total_users === 65, 'Recovered route returns active directory');
 
+    // -------------------------------------------------------------------------
+    // TEST 10: Creative Multi-Sector Seeding & Fluid Mobile Responsiveness
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 10: Creative Multi-Sector Seeding & Fluid Mobile Responsiveness ---');
+
+    // Sector 1: Finance Department Persona Ticket Check
+    const finTicketsRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/tickets',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'employee',
+        'x-user-email': 'finance.user@cyberdesk.internal',
+        'x-department': 'Finance'
+      }
+    });
+    assert(finTicketsRes.status === 200, 'Finance user retrieved tickets (200 OK)');
+    assert(finTicketsRes.body?.data?.length >= 3, `Finance user has >= 3 dedicated tickets (Got ${finTicketsRes.body?.data?.length})`);
+    const hasSwiftOrBbg = finTicketsRes.body?.data?.some(t => t.title.includes('SWIFT') || t.title.includes('Bloomberg') || t.title.includes('SAP'));
+    assert(hasSwiftOrBbg, 'Finance tickets contain domain-specific financial incidents');
+
+    // Sector 2: Cyber Security SOC Persona Ticket Check
+    const cyberTicketsRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/tickets',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'employee',
+        'x-user-email': 'cyber.user@cyberdesk.internal',
+        'x-department': 'Cyber Security'
+      }
+    });
+    assert(cyberTicketsRes.status === 200, 'Cyber Security user retrieved tickets (200 OK)');
+    assert(cyberTicketsRes.body?.data?.length >= 3, `Cyber Security user has >= 3 dedicated tickets (Got ${cyberTicketsRes.body?.data?.length})`);
+    const hasSocAlert = cyberTicketsRes.body?.data?.some(t => t.title.includes('Kerberos') || t.title.includes('PowerShell') || t.title.includes('SSH'));
+    assert(hasSocAlert, 'Cyber Security tickets contain domain-specific SOC threat telemetry');
+
+    // Sector 3: IT Infrastructure Persona Ticket Check
+    const infraTicketsRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/tickets',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'employee',
+        'x-user-email': 'infra.user@cyberdesk.internal',
+        'x-department': 'IT Infrastructure'
+      }
+    });
+    assert(infraTicketsRes.status === 200, 'IT Infrastructure user retrieved tickets (200 OK)');
+    assert(infraTicketsRes.body?.data?.length >= 3, `Infrastructure user has >= 3 dedicated tickets (Got ${infraTicketsRes.body?.data?.length})`);
+    const hasInfraIncident = infraTicketsRes.body?.data?.some(t => t.title.includes('BGP') || t.title.includes('Active Directory') || t.title.includes('PDU'));
+    assert(hasInfraIncident, 'Infrastructure tickets contain core network & server incidents');
+
+    // Sector 4: Software Development Persona Ticket Check
+    const devTicketsRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/tickets',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'employee',
+        'x-user-email': 'dev.user@cyberdesk.internal',
+        'x-department': 'Software Development'
+      }
+    });
+    assert(devTicketsRes.status === 200, 'Software Dev user retrieved tickets (200 OK)');
+    assert(devTicketsRes.body?.data?.length >= 3, `Software Dev user has >= 3 dedicated tickets (Got ${devTicketsRes.body?.data?.length})`);
+    const hasDevIncident = devTicketsRes.body?.data?.some(t => t.title.includes('Kubernetes') || t.title.includes('PostgreSQL') || t.title.includes('KMS'));
+    assert(hasDevIncident, 'Software Dev tickets contain cloud & containerized workload incidents');
+
+    // Sector 5: Operations & Facilities Persona Ticket Check
+    const opsTicketsRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/tickets',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'employee',
+        'x-user-email': 'ops.user@cyberdesk.internal',
+        'x-department': 'Operations'
+      }
+    });
+    assert(opsTicketsRes.status === 200, 'Operations user retrieved tickets (200 OK)');
+    assert(opsTicketsRes.body?.data?.length >= 3, `Operations user has >= 3 dedicated tickets (Got ${opsTicketsRes.body?.data?.length})`);
+    const hasOpsIncident = opsTicketsRes.body?.data?.some(t => t.title.includes('Cold Chain') || t.title.includes('LiDAR') || t.title.includes('Badge Reader'));
+    assert(hasOpsIncident, 'Operations tickets contain IoT, robotics & facility incidents');
+
+    // Global IT Support Pool Verification (All 5 sectors aggregated)
+    const globalSupportRes = await request({
+      host: '127.0.0.1',
+      port: 3000,
+      path: '/api/tickets?department=all',
+      method: 'GET',
+      headers: {
+        'x-user-role': 'it_support',
+        'x-user-email': 'alex.agent@cyberdesk.internal',
+        'x-department': 'IT Infrastructure'
+      }
+    });
+    assert(globalSupportRes.status === 200, 'Global IT Support retrieved all tickets (200 OK)');
+    assert(globalSupportRes.body?.data?.length >= 25, `Global queue contains >= 25 tickets across all 5 sectors (Got ${globalSupportRes.body?.data?.length})`);
+
+    // Responsive Layout Integrity Check
+    const htmlRes = await request({ host: '127.0.0.1', port: 3000, path: '/', method: 'GET' });
+    assert(htmlRes.raw?.includes('triage-cards-mobile'), 'HTML contains dedicated mobile triage cards container');
+    assert(htmlRes.raw?.includes('audit-cards-mobile'), 'HTML contains dedicated mobile SIEM audit cards container');
+    assert(htmlRes.raw?.includes('viewport'), 'HTML includes mobile responsive viewport configuration');
+
+    const cssRespRes = await request({ host: '127.0.0.1', port: 3000, path: '/css/custom.css', method: 'GET' });
+    assert(cssRespRes.raw?.includes('no-scrollbar'), 'CSS includes no-scrollbar mobile swipe utility');
+    assert(cssRespRes.raw?.includes('table-scroll-container'), 'CSS includes touch table scroll enhancements');
+
     console.log('\n=============================================================================');
-    console.log('🎉 ALL 9 ENTERPRISE RBAC, OWASP & VERCEL VERIFICATION TEST SUITES PASSED!');
+    console.log('🎉 ALL 10 ENTERPRISE RBAC, OWASP, MULTI-SECTOR & RESPONSIVE SUITES PASSED!');
     console.log('=============================================================================\n');
   } catch (err) {
     console.error('Test execution error:', err);

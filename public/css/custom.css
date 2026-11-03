@@ -1,5 +1,6 @@
 /* =============================================================================
-   CyberDesk Enterprise - Custom Design System & Cyber Aesthetics
+   CyberDesk Enterprise - Custom Design System & Responsive Cyber Aesthetics
+   Optimized for Mobile, Tablet, Laptop, and Ultra-Wide Displays (Zero Layout Shift)
    ============================================================================= */
 
 @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -8,19 +9,28 @@
   --primary-glow: rgba(59, 130, 246, 0.25);
   --critical-glow: rgba(239, 68, 68, 0.35);
   --success-glow: rgba(16, 185, 129, 0.25);
+  --cyber-border: rgba(51, 65, 85, 0.55);
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background-color: #030712;
   color: #f1f5f9;
+  overflow-x: hidden;
+  min-height: 100vh;
 }
 
 code, pre, .font-mono {
   font-family: 'JetBrains Mono', monospace;
 }
 
-/* Custom Scrollbars */
+/* -----------------------------------------------------------------------------
+   Scrollbar & Touch Scroll Optimization
+   ----------------------------------------------------------------------------- */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -30,35 +40,52 @@ code, pre, .font-mono {
 }
 ::-webkit-scrollbar-thumb {
   background: #1e293b;
-  border-radius: 3px;
+  border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #334155;
 }
 
-/* Glassmorphism Cards */
+/* Hide scrollbar for clean touch swipe on mobile */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* -----------------------------------------------------------------------------
+   Glassmorphism Cards & Responsive Containers
+   ----------------------------------------------------------------------------- */
 .cyber-card {
-  background: rgba(15, 23, 42, 0.75);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(51, 65, 85, 0.45);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.5);
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--cyber-border);
+  box-shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.55);
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .cyber-card:hover {
-  border-color: rgba(96, 165, 250, 0.4);
+  border-color: rgba(96, 165, 250, 0.45);
+}
+
+/* Touch-optimized target size */
+.touch-target {
+  min-height: 40px;
+  min-width: 40px;
 }
 
 /* Glow Badges */
 .glow-critical {
-  box-shadow: 0 0 12px var(--critical-glow);
+  box-shadow: 0 0 14px var(--critical-glow);
 }
 .glow-primary {
-  box-shadow: 0 0 12px var(--primary-glow);
+  box-shadow: 0 0 14px var(--primary-glow);
 }
 .glow-success {
-  box-shadow: 0 0 12px var(--success-glow);
+  box-shadow: 0 0 14px var(--success-glow);
 }
 
 /* Status Pulse Animation */
@@ -71,33 +98,85 @@ code, pre, .font-mono {
   animation: pulse-subtle 2s infinite ease-in-out;
 }
 
-/* Modal Backdrop */
+/* -----------------------------------------------------------------------------
+   Responsive Modals & Backdrop Blur
+   ----------------------------------------------------------------------------- */
 .modal-backdrop {
-  background: rgba(3, 7, 18, 0.82);
-  backdrop-filter: blur(8px);
+  background: rgba(3, 7, 18, 0.86);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
-/* Toast Container */
+/* Mobile full-width drawer feel for modals */
+@media (max-width: 639px) {
+  .modal-dialog-responsive {
+    margin: 0;
+    max-height: 94vh;
+    border-radius: 1.25rem 1.25rem 0 0;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   Responsive Tables & Horizontal Scroll Enhancements
+   ----------------------------------------------------------------------------- */
+.table-scroll-container {
+  position: relative;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Smooth gradient mask to hint at horizontal scrollability on mobile */
+@media (max-width: 768px) {
+  .table-scroll-container::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 24px;
+    background: linear-gradient(to right, transparent, rgba(11, 15, 25, 0.8));
+    pointer-events: none;
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   Toast Notifications
+   ----------------------------------------------------------------------------- */
 #toast-container {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
+  bottom: 20px;
+  right: 20px;
   z-index: 9999;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-width: 420px;
+  max-width: 90vw;
+  width: 380px;
   pointer-events: none;
+}
+
+@media (max-width: 639px) {
+  #toast-container {
+    bottom: 12px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
 }
 
 .toast {
   pointer-events: auto;
-  animation: toast-slide-in 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: toast-slide-in 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes toast-slide-in {
   from {
-    transform: translateY(20px) scale(0.95);
+    transform: translateY(20px) scale(0.96);
     opacity: 0;
   }
   to {
@@ -105,4 +184,3 @@ code, pre, .font-mono {
     opacity: 1;
   }
 }
-

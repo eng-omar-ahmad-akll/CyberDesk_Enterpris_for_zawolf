@@ -12,6 +12,7 @@ if (typeof globalThis.WebSocket === 'undefined') {
 const { createClient } = require('@supabase/supabase-js');
 const mockStore = require('../services/mockStore');
 const { ROLES } = require('../data/users');
+const { SEEDED_TICKETS } = require('../data/tickets');
 
 let isSupabaseConfigured = false;
 let supabase = null;
@@ -84,6 +85,32 @@ async function detectSchema() {
     schemaMode = 'legacy';
   }
 }
+
+async function seedIfEmpty() {
+  const client = initSupabaseClient();
+  if (!client) return;
+  try {
+    const { count } = await client.from('tickets').select('id', { count: 'exact', head: true });
+    if ((count || 0) < 15) {
+      for (const t of SEEDED_TICKETS) {
+        await client.from('tickets').insert([{
+          ticket_id: t.ticket_number,
+          title: t.title,
+          description: t.description,
+          category: t.category,
+          priority: t.priority,
+          status: t.status,
+          asset: t.asset_tag,
+          department: t.department,
+          submitted_by: t.created_by,
+          assigned_to: t.assigned_to
+        }]);
+      }
+    }
+  } catch (_) {}
+}
+
+detectSchema().then(() => seedIfEmpty());
 
 function normalizeTicket(row) {
   if (!row) return null;

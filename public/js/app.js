@@ -246,12 +246,13 @@ function updateUserDisplay() {
   const meta = ROLE_METADATA[u.role] || ROLE_METADATA.employee;
 
   userDisplay.innerHTML = `
-    <div class="text-right">
-      <div class="text-xs font-bold text-slate-100">${CyberSecurity.sanitizeHTML(u.name)}</div>
-      <div class="text-[10px] text-slate-400 font-mono">${CyberSecurity.sanitizeHTML(u.department)} • ${CyberSecurity.sanitizeHTML(u.email)}</div>
+    <div class="hidden sm:block text-right min-w-0">
+      <div class="text-xs font-bold text-slate-100 truncate max-w-[140px] md:max-w-none">${CyberSecurity.sanitizeHTML(u.name)}</div>
+      <div class="text-[10px] text-slate-400 font-mono truncate max-w-[140px] md:max-w-none">${CyberSecurity.sanitizeHTML(u.department)}</div>
     </div>
-    <span class="px-2.5 py-1 text-[10px] font-bold rounded-lg border font-mono ${meta.badgeColor}">
-      ${meta.badge}
+    <span class="px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] font-bold rounded-lg border font-mono shrink-0 ${meta.badgeColor}">
+      <span class="sm:hidden">${meta.badge.split(' ')[0]}</span>
+      <span class="hidden sm:inline">${meta.badge}</span>
     </span>
   `;
 }
@@ -620,79 +621,138 @@ function renderTickets() {
 }
 
 // -----------------------------------------------------------------------------
-// Enterprise Triage Queue Table
+// Enterprise Triage Queue Table & Mobile Stacked Cards
 // -----------------------------------------------------------------------------
 function renderTriage() {
   const tableBody = document.getElementById('triage-table-body');
+  const mobileCards = document.getElementById('triage-cards-mobile');
   const countEl = document.getElementById('triage-count');
-  if (!tableBody) return;
+  if (!tableBody && !mobileCards) return;
 
-  countEl.innerText = `${state.tickets.length} Tickets in Queue`;
-
-  if (state.tickets.length === 0) {
-    tableBody.innerHTML = `
-      <tr>
-        <td colspan="7" class="py-12 text-center text-slate-500 text-xs">
-          Queue cleared. No active tickets require triage at this moment.
-        </td>
-      </tr>
-    `;
-    return;
-  }
+  if (countEl) countEl.innerText = `${state.tickets.length} Tickets in Queue`;
 
   const userRole = state.currentRole;
   const userDept = state.currentUser.department;
 
-  tableBody.innerHTML = state.tickets.map(ticket => {
-    // Check permission to transition this specific ticket
-    const canTransition = (
-      userRole === 'it_support' ||
-      userRole === 'it_agent' ||
-      userRole === 'sec_admin' ||
-      (userRole === 'team_lead' && (ticket.department || '').toLowerCase() === (userDept || '').toLowerCase())
-    );
+  if (state.tickets.length === 0) {
+    if (tableBody) {
+      tableBody.innerHTML = `
+        <tr>
+          <td colspan="7" class="py-12 text-center text-slate-500 text-xs">
+            Queue cleared. No active tickets require triage at this moment.
+          </td>
+        </tr>
+      `;
+    }
+    if (mobileCards) {
+      mobileCards.innerHTML = `
+        <div class="py-8 text-center text-slate-500 text-xs cyber-card rounded-2xl p-4">
+          Queue cleared. No active tickets require triage at this moment.
+        </div>
+      `;
+    }
+    return;
+  }
 
-    return `
-      <tr class="hover:bg-slate-800/40 border-b border-slate-800/50 transition">
-        <td class="py-3 px-4 text-xs font-mono font-bold text-blue-400 whitespace-nowrap">
-          ${CyberSecurity.sanitizeHTML(ticket.ticket_number)}
-        </td>
-        <td class="py-3 px-4">
-          <div class="text-xs font-semibold text-slate-200 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.title)}</div>
-          <div class="text-[11px] text-slate-500 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.created_by)}</div>
-        </td>
-        <td class="py-3 px-4 whitespace-nowrap">
-          ${getDepartmentPill(ticket.department)}
-        </td>
-        <td class="py-3 px-4 whitespace-nowrap font-mono text-xs text-cyan-300">
-          ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}
-        </td>
-        <td class="py-3 px-4 whitespace-nowrap">
-          ${getPriorityBadge(ticket.priority)}
-        </td>
-        <td class="py-3 px-4 whitespace-nowrap">
-          ${canTransition ? `
-            <select data-ticket-id="${ticket.id}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-blue-500">
-              <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
-              <option value="in_progress" ${ticket.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
-              <option value="waiting" ${ticket.status === 'waiting' ? 'selected' : ''}>Waiting</option>
-              <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Resolved</option>
-              <option value="closed" ${ticket.status === 'closed' ? 'selected' : ''}>Closed</option>
-            </select>
-          ` : `
-            ${getStatusBadge(ticket.status)}
-          `}
-        </td>
-        <td class="py-3 px-4 text-right whitespace-nowrap">
-          <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg border border-slate-700 transition">
-            Inspect & Reply
-          </button>
-        </td>
-      </tr>
-    `;
-  }).join('');
+  if (tableBody) {
+    tableBody.innerHTML = state.tickets.map(ticket => {
+      const canTransition = (
+        userRole === 'it_support' ||
+        userRole === 'it_agent' ||
+        userRole === 'sec_admin' ||
+        (userRole === 'team_lead' && (ticket.department || '').toLowerCase() === (userDept || '').toLowerCase())
+      );
 
-  if (window.lucide) lucide.createIcons({ root: tableBody });
+      return `
+        <tr class="hover:bg-slate-800/40 border-b border-slate-800/50 transition">
+          <td class="py-3 px-4 text-xs font-mono font-bold text-blue-400 whitespace-nowrap">
+            ${CyberSecurity.sanitizeHTML(ticket.ticket_number)}
+          </td>
+          <td class="py-3 px-4">
+            <div class="text-xs font-semibold text-slate-200 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.title)}</div>
+            <div class="text-[11px] text-slate-500 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.created_by)}</div>
+          </td>
+          <td class="py-3 px-4 whitespace-nowrap">
+            ${getDepartmentPill(ticket.department)}
+          </td>
+          <td class="py-3 px-4 whitespace-nowrap font-mono text-xs text-cyan-300">
+            ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}
+          </td>
+          <td class="py-3 px-4 whitespace-nowrap">
+            ${getPriorityBadge(ticket.priority)}
+          </td>
+          <td class="py-3 px-4 whitespace-nowrap">
+            ${canTransition ? `
+              <select data-ticket-id="${ticket.id}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-blue-500">
+                <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
+                <option value="in_progress" ${ticket.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
+                <option value="waiting" ${ticket.status === 'waiting' ? 'selected' : ''}>Waiting</option>
+                <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Resolved</option>
+                <option value="closed" ${ticket.status === 'closed' ? 'selected' : ''}>Closed</option>
+              </select>
+            ` : `
+              ${getStatusBadge(ticket.status)}
+            `}
+          </td>
+          <td class="py-3 px-4 text-right whitespace-nowrap">
+            <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg border border-slate-700 transition">
+              Inspect & Reply
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  if (mobileCards) {
+    mobileCards.innerHTML = state.tickets.map(ticket => {
+      const canTransition = (
+        userRole === 'it_support' ||
+        userRole === 'it_agent' ||
+        userRole === 'sec_admin' ||
+        (userRole === 'team_lead' && (ticket.department || '').toLowerCase() === (userDept || '').toLowerCase())
+      );
+
+      return `
+        <div class="cyber-card p-4 rounded-2xl space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-mono font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticket.ticket_number)}</span>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${getDepartmentPill(ticket.department)}
+              ${getPriorityBadge(ticket.priority)}
+            </div>
+          </div>
+
+          <div>
+            <h4 class="text-sm font-bold text-slate-200 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.title)}</h4>
+            <p class="text-xs text-slate-400 mt-1 line-clamp-2">${CyberSecurity.sanitizeHTML(ticket.description)}</p>
+            <div class="text-[10px] text-slate-500 mt-1.5 font-mono truncate">By: ${CyberSecurity.sanitizeHTML(ticket.created_by)} • Asset: ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}</div>
+          </div>
+
+          <div class="pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
+            <div>
+              ${canTransition ? `
+                <select data-ticket-id="${ticket.id}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2 py-1 text-slate-200 focus:outline-none focus:border-blue-500 font-mono">
+                  <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
+                  <option value="in_progress" ${ticket.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
+                  <option value="waiting" ${ticket.status === 'waiting' ? 'selected' : ''}>Waiting</option>
+                  <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Resolved</option>
+                  <option value="closed" ${ticket.status === 'closed' ? 'selected' : ''}>Closed</option>
+                </select>
+              ` : `
+                ${getStatusBadge(ticket.status)}
+              `}
+            </div>
+            <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-3 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 font-semibold rounded-lg border border-slate-700 transition">
+              Inspect & Reply
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  if (window.lucide) lucide.createIcons();
 }
 
 // -----------------------------------------------------------------------------
@@ -725,53 +785,87 @@ function renderTelemetry() {
 
 function renderAuditLogs() {
   const tableBody = document.getElementById('audit-table-body');
+  const mobileAuditCards = document.getElementById('audit-cards-mobile');
   const countEl = document.getElementById('audit-count');
-  if (!tableBody) return;
+  if (!tableBody && !mobileAuditCards) return;
 
-  countEl.innerText = `${state.auditLogs.length} Events Ingested`;
+  if (countEl) countEl.innerText = `${state.auditLogs.length} Events Ingested`;
 
   if (state.auditLogs.length === 0) {
-    tableBody.innerHTML = `
-      <tr>
-        <td colspan="6" class="py-12 text-center text-slate-500 text-xs">
+    if (tableBody) {
+      tableBody.innerHTML = `
+        <tr>
+          <td colspan="6" class="py-12 text-center text-slate-500 text-xs">
+            No audit records found matching active filter criteria.
+          </td>
+        </tr>
+      `;
+    }
+    if (mobileAuditCards) {
+      mobileAuditCards.innerHTML = `
+        <div class="py-8 text-center text-slate-500 text-xs cyber-card rounded-xl p-4">
           No audit records found matching active filter criteria.
-        </td>
-      </tr>
-    `;
+        </div>
+      `;
+    }
     return;
   }
 
-  tableBody.innerHTML = state.auditLogs.map(log => {
-    const isAlert = (log.action || '').includes('UNAUTHORIZED') ||
-                    (log.action || '').includes('DENIED') ||
-                    (log.action || '').includes('BREACH');
+  if (tableBody) {
+    tableBody.innerHTML = state.auditLogs.map(log => {
+      const isAlert = (log.action || '').includes('UNAUTHORIZED') ||
+                      (log.action || '').includes('DENIED') ||
+                      (log.action || '').includes('BREACH');
 
-    return `
-      <tr class="hover:bg-slate-800/40 border-b border-slate-800/50 transition font-mono text-[11px] ${isAlert ? 'bg-rose-950/20' : ''}">
-        <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">
-          ${new Date(log.created_at).toLocaleTimeString()}
-        </td>
-        <td class="py-2.5 px-3 whitespace-nowrap">
-          <span class="px-2 py-0.5 rounded font-bold ${isAlert ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : 'bg-slate-800 text-cyan-400'}">
-            ${CyberSecurity.sanitizeHTML(log.action)}
-          </span>
-        </td>
-        <td class="py-2.5 px-3 text-slate-300 whitespace-nowrap font-semibold">
-          ${CyberSecurity.sanitizeHTML(log.resource_id || log.resource_type)}
-        </td>
-        <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">
-          <div class="text-slate-200">${CyberSecurity.sanitizeHTML(log.actor_email)}</div>
-          <div class="text-[10px] text-slate-500 font-sans">${CyberSecurity.sanitizeHTML(log.actor_role)}</div>
-        </td>
-        <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">
-          ${CyberSecurity.sanitizeHTML(log.ip_address)}
-        </td>
-        <td class="py-2.5 px-3 text-slate-400 max-w-xs truncate" title="${CyberSecurity.sanitizeHTML(JSON.stringify(log.details))}">
-          ${CyberSecurity.sanitizeHTML(JSON.stringify(log.details))}
-        </td>
-      </tr>
-    `;
-  }).join('');
+      return `
+        <tr class="hover:bg-slate-800/40 border-b border-slate-800/50 transition font-mono text-[11px] ${isAlert ? 'bg-rose-950/20' : ''}">
+          <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+            ${new Date(log.created_at).toLocaleTimeString()}
+          </td>
+          <td class="py-2.5 px-3 whitespace-nowrap">
+            <span class="px-2 py-0.5 rounded font-bold ${isAlert ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : 'bg-slate-800 text-cyan-400'}">
+              ${CyberSecurity.sanitizeHTML(log.action)}
+            </span>
+          </td>
+          <td class="py-2.5 px-3 text-slate-300 whitespace-nowrap font-semibold">
+            ${CyberSecurity.sanitizeHTML(log.resource_id || log.resource_type)}
+          </td>
+          <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+            <div class="text-slate-200">${CyberSecurity.sanitizeHTML(log.actor_email)}</div>
+            <div class="text-[10px] text-slate-500 font-sans">${CyberSecurity.sanitizeHTML(log.actor_role)}</div>
+          </td>
+          <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">
+            ${CyberSecurity.sanitizeHTML(log.ip_address)}
+          </td>
+          <td class="py-2.5 px-3 text-slate-400 max-w-xs truncate" title="${CyberSecurity.sanitizeHTML(JSON.stringify(log.details))}">
+            ${CyberSecurity.sanitizeHTML(JSON.stringify(log.details))}
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  if (mobileAuditCards) {
+    mobileAuditCards.innerHTML = state.auditLogs.slice(0, 40).map(log => {
+      const isAlert = (log.action || '').includes('UNAUTHORIZED') ||
+                      (log.action || '').includes('DENIED') ||
+                      (log.action || '').includes('BREACH');
+
+      return `
+        <div class="cyber-card p-3 rounded-xl space-y-1.5 font-mono text-[11px] ${isAlert ? 'bg-rose-950/25 border-rose-500/40' : ''}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2 py-0.5 rounded font-bold ${isAlert ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-cyan-400'}">
+              ${CyberSecurity.sanitizeHTML(log.action)}
+            </span>
+            <span class="text-slate-400 text-[10px]">${new Date(log.created_at).toLocaleTimeString()}</span>
+          </div>
+          <div class="text-slate-300 font-semibold truncate">Target: ${CyberSecurity.sanitizeHTML(log.resource_id || log.resource_type)}</div>
+          <div class="text-slate-400 text-[10px] truncate">Actor: ${CyberSecurity.sanitizeHTML(log.actor_email)} (${CyberSecurity.sanitizeHTML(log.actor_role)}) • IP: ${CyberSecurity.sanitizeHTML(log.ip_address)}</div>
+          <div class="text-slate-500 text-[10px] truncate" title="${CyberSecurity.sanitizeHTML(JSON.stringify(log.details))}">Telemetry: ${CyberSecurity.sanitizeHTML(JSON.stringify(log.details))}</div>
+        </div>
+      `;
+    }).join('');
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -1444,6 +1538,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     triageBody.addEventListener('click', (e) => {
+      const btn = e.target.closest('.triage-inspect-btn');
+      if (btn && btn.dataset.ticketId) {
+        openTicketDetailModal(btn.dataset.ticketId);
+      }
+    });
+  }
+
+  // Event Delegation: Triage Mobile Stacked Cards
+  const triageMobile = document.getElementById('triage-cards-mobile');
+  if (triageMobile) {
+    triageMobile.addEventListener('change', (e) => {
+      if (e.target.classList.contains('triage-status-select')) {
+        updateTicketStatusDirect(e.target.dataset.ticketId, e.target.value);
+      }
+    });
+
+    triageMobile.addEventListener('click', (e) => {
       const btn = e.target.closest('.triage-inspect-btn');
       if (btn && btn.dataset.ticketId) {
         openTicketDetailModal(btn.dataset.ticketId);

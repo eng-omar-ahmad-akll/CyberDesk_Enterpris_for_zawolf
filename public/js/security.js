@@ -170,8 +170,8 @@ function formatBytes(bytes, decimals = 1) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
 }
 
-// Export for browser global context
-window.CyberSecurity = {
+// Export for browser global context & environment compatibility
+const CyberSecurity = {
   sanitizeHTML,
   validateAssetTag,
   validateAttachments,
@@ -179,4 +179,14 @@ window.CyberSecurity = {
   ASSET_TAG_REGEX,
   FILE_SECURITY_POLICY
 };
+
+if (typeof window !== 'undefined') {
+  window.CyberSecurity = CyberSecurity;
+}
+if (typeof globalThis !== 'undefined') {
+  globalThis.CyberSecurity = CyberSecurity;
+}
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = CyberSecurity;
+}
 

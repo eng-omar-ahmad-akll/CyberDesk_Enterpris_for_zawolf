@@ -616,8 +616,133 @@ setTimeout(async () => {
     assert(newCommentRes.status === 201, `Collaborative note successfully recorded (Got ${newCommentRes.status})`);
     assert(newCommentRes.body?.data?.content.includes('Collaboration Verification'), 'Recorded note content matches payload');
 
+    // -------------------------------------------------------------------------
+    // TEST 12: Guaranteed Default Persona, Cold Load Resilience & Persona Switcher
+    // -------------------------------------------------------------------------
+    console.log('\n--- TEST 12: Frontend Persona Initialization & Browser Cold-Load Resilience ---');
+    const fs = require('fs');
+    const vm = require('vm');
+
+    const indexHtml = fs.readFileSync('public/index.html', 'utf8');
+    assert(indexHtml.includes('id="open-login-modal-btn"'), 'index.html contains #open-login-modal-btn');
+    assert(indexHtml.includes('persona-btn'), 'index.html contains .persona-btn class on switcher trigger');
+    assert(indexHtml.includes('id="current-user-display"'), 'index.html contains #current-user-display user badge container');
+    assert(indexHtml.includes('id="triage-table-body"'), 'index.html contains #triage-table-body');
+    assert(indexHtml.includes('id="triage-cards-mobile"'), 'index.html contains #triage-cards-mobile');
+
+    // Simulate clean browser cold-load with empty localStorage
+    const testStorage = {};
+    const testElements = {};
+    function mockEl(id) {
+      return {
+        id,
+        classList: { add: () => {}, remove: () => {}, toggle: () => {} },
+        innerText: '',
+        innerHTML: '',
+        value: '',
+        disabled: false,
+        style: {},
+        dataset: {},
+        addEventListener: () => {},
+        querySelectorAll: () => [],
+        querySelector: () => null,
+        appendChild: () => {},
+        closest: () => null
+      };
+    }
+
+    let capturedUrl = '';
+    const browserSandbox = {
+      console,
+      setTimeout,
+      clearTimeout,
+      URLSearchParams,
+      localStorage: {
+        getItem: (k) => testStorage[k] || null,
+        setItem: (k, v) => { testStorage[k] = String(v); },
+        removeItem: (k) => { delete testStorage[k]; },
+        clear: () => { for (const k in testStorage) delete testStorage[k]; }
+      },
+      document: {
+        getElementById: (id) => {
+          if (!testElements[id]) testElements[id] = mockEl(id);
+          return testElements[id];
+        },
+        querySelectorAll: () => [],
+        addEventListener: () => {},
+        createElement: (tag) => mockEl(tag)
+      },
+      window: {
+        location: { pathname: '/', hash: '' },
+        addEventListener: () => {},
+        lucide: { createIcons: () => {} },
+        URLSearchParams
+      },
+      fetch: async (url, opts) => {
+        capturedUrl = url;
+        return {
+          ok: true,
+          headers: { get: () => 'application/json' },
+          json: async () => ({ success: true, data: [{ id: 'tk-cold-1', title: 'Ledger Audit', department: 'Finance' }] })
+        };
+      }
+    };
+    browserSandbox.window.localStorage = browserSandbox.localStorage;
+    browserSandbox.window.document = browserSandbox.document;
+    browserSandbox.window.fetch = browserSandbox.fetch;
+    browserSandbox.globalThis = browserSandbox;
+
+    const bCtx = vm.createContext(browserSandbox);
+    const secSrc = fs.readFileSync('public/js/security.js', 'utf8');
+    vm.runInContext(secSrc, bCtx);
+
+    const appSrc = fs.readFileSync('public/js/app.js', 'utf8');
+    vm.runInContext(appSrc, bCtx);
+
+    // 1. Enforce Guaranteed Default Fallback Persona
+    assert(browserSandbox.window.state.currentUser !== null, 'state.currentUser is non-null on cold load');
+    assert(browserSandbox.window.state.currentUser.name === 'Alice Morgan', 'Default fallback persona initialized to Alice Morgan');
+    assert(browserSandbox.window.state.currentUser.department === 'Finance', 'Default fallback department is Finance');
+    assert(browserSandbox.window.state.currentUser.role === 'employee', 'Default fallback role is employee');
+    assert(testStorage['cyberdesk_active_user'] !== undefined, 'Default persona auto-persisted to localStorage');
+
+    // 2. Guard against unhandled null/undefined reference errors
+    assert(typeof browserSandbox.window.renderUserBadge === 'function', 'renderUserBadge() is defined');
+    browserSandbox.window.renderUserBadge();
+    assert(true, 'renderUserBadge() executed successfully');
+
+    // Null-safety check: state.currentUser set to null
+    const tempUser = browserSandbox.window.state.currentUser;
+    browserSandbox.window.state.currentUser = null;
+    browserSandbox.window.renderUserBadge();
+    assert(true, 'renderUserBadge() survived state.currentUser = null without error');
+    browserSandbox.window.state.currentUser = tempUser;
+
+    // Null-safety check: renderTickets with null and empty array
+    browserSandbox.window.state.tickets = null;
+    browserSandbox.window.renderTickets();
+    browserSandbox.window.state.tickets = [null, { id: 'tk-guard-1', title: 'Guarded Ticket' }];
+    browserSandbox.window.renderTickets();
+    assert(true, 'renderTickets() survived null/undefined state.tickets without error');
+
+    // Null-safety check: renderTriage with null entries
+    browserSandbox.window.state.tickets = [null, { id: 'tk-triage-1', title: 'Triage Guard' }];
+    browserSandbox.window.renderTriage();
+    assert(true, 'renderTriage() survived null entries without error');
+
+    // 3. Ensure ticket query unconditionally re-fetches with active department parameter
+    await browserSandbox.window.fetchTickets();
+    assert(capturedUrl.includes('department=Finance'), `Initial ticket query includes active department (Got: ${capturedUrl})`);
+
+    // 4. Test persona switching (e.g. to IT Support Alex Vance)
+    await browserSandbox.window.selectPersona('alex.agent@cyberdesk.internal');
+    assert(browserSandbox.window.state.currentUser.name === 'Alex Vance', 'Switched to Alex Vance');
+    assert(browserSandbox.window.state.currentUser.role === 'it_support', 'Role updated to it_support');
+    assert(browserSandbox.window.state.activeTab === 'triage', 'Active tab shifted to triage for support role');
+    assert(capturedUrl.includes('department='), `Re-fetch ticket query includes department parameter (Got: ${capturedUrl})`);
+
     console.log('\n=============================================================================');
-    console.log('🎉 ALL 11 ENTERPRISE RBAC, VLAN SIMULATION & COLLABORATION SUITES PASSED!');
+    console.log('🎉 ALL 12 ENTERPRISE RBAC, VLAN SIMULATION & FRONTEND PERSONA SUITES PASSED!');
     console.log('=============================================================================\n');
   } catch (err) {
     console.error('Test execution error:', err);

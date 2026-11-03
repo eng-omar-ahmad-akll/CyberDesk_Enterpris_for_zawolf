@@ -5,7 +5,7 @@
 // =============================================================================
 
 // Default Fallback Identities if Directory API is booting
-const DEFAULT_USER = {
+const DEFAULT_USER = Object.freeze({
   id: 'emp-fin-primary',
   name: 'Alice Morgan',
   email: 'finance.user@cyberdesk.internal',
@@ -14,7 +14,7 @@ const DEFAULT_USER = {
   title: 'Senior Financial Analyst',
   badge: 'Employee Portal',
   badgeColor: 'bg-blue-500/10 text-blue-400 border-blue-500/20'
-};
+});
 
 const ROLE_METADATA = {
   employee: {
@@ -52,11 +52,91 @@ const DEPARTMENTS_LIST = [
   'Finance'
 ];
 
+// Fallback directory in case directory endpoint is booting or unreachable
+const FALLBACK_DIRECTORY = {
+  departments: [
+    { id: 'dept-fin', name: 'Finance' },
+    { id: 'dept-cyber', name: 'Cyber Security' },
+    { id: 'dept-infra', name: 'IT Infrastructure' },
+    { id: 'dept-dev', name: 'Software Development' },
+    { id: 'dept-ops', name: 'Operations' }
+  ],
+  department_users: [
+    { id: 'emp-fin-primary', name: 'Alice Morgan', email: 'finance.user@cyberdesk.internal', role: 'employee', department: 'Finance', title: 'Senior Financial Analyst' },
+    { id: 'emp-cyber-primary', name: 'Marcus Holloway', email: 'cyber.user@cyberdesk.internal', role: 'employee', department: 'Cyber Security', title: 'Security Operations Analyst' },
+    { id: 'emp-infra-primary', name: 'Victor Stone', email: 'infra.user@cyberdesk.internal', role: 'employee', department: 'IT Infrastructure', title: 'Senior Systems Engineer' },
+    { id: 'emp-dev-primary', name: 'Linus Vance', email: 'dev.user@cyberdesk.internal', role: 'employee', department: 'Software Development', title: 'Principal Software Engineer' },
+    { id: 'emp-ops-primary', name: 'Arthur Dent', email: 'ops.user@cyberdesk.internal', role: 'employee', department: 'Operations', title: 'Facilities & Logistics Lead' }
+  ],
+  team_leads: [
+    { id: 'lead-fin', name: 'Elena Rostova', email: 'elena.rostova@cyberdesk.internal', role: 'team_lead', department: 'Finance', title: 'Finance Department Supervisor' },
+    { id: 'lead-cyber', name: 'Sarah Connor', email: 'sarah.connor@cyberdesk.internal', role: 'team_lead', department: 'Cyber Security', title: 'Cyber Defense Lead' },
+    { id: 'lead-infra', name: 'Gordon Freeman', email: 'gordon.freeman@cyberdesk.internal', role: 'team_lead', department: 'IT Infrastructure', title: 'Infrastructure Operations Lead' },
+    { id: 'lead-dev', name: 'Ada Lovelace', email: 'ada.lovelace@cyberdesk.internal', role: 'team_lead', department: 'Software Development', title: 'Software Engineering Director' },
+    { id: 'lead-ops', name: 'Jack Reacher', email: 'jack.reacher@cyberdesk.internal', role: 'team_lead', department: 'Operations', title: 'Site Reliability & Operations Manager' }
+  ],
+  it_support: [
+    { id: 'supp-1', name: 'Alex Vance', email: 'alex.agent@cyberdesk.internal', role: 'it_support', department: 'IT Infrastructure', title: 'Senior Tier-2 Support Specialist' },
+    { id: 'supp-2', name: 'Sam Fisher', email: 'triage.sam@cyberdesk.internal', role: 'it_support', department: 'IT Infrastructure', title: 'Global Triage Dispatcher' },
+    { id: 'supp-3', name: 'Chloe Decker', email: 'triage.chloe@cyberdesk.internal', role: 'it_support', department: 'IT Infrastructure', title: 'Cross-Department Support Lead' },
+    { id: 'supp-4', name: 'Lucas Scott', email: 'triage.lucas@cyberdesk.internal', role: 'it_support', department: 'IT Infrastructure', title: 'Hardware Diagnostics Specialist' },
+    { id: 'supp-5', name: 'Maya Lin', email: 'triage.maya@cyberdesk.internal', role: 'it_support', department: 'IT Infrastructure', title: 'Field Operations Support' }
+  ],
+  sec_admin: [
+    { id: 'sec-1', name: 'Marcus Holloway', email: 'marcus.secadmin@cyberdesk.internal', role: 'sec_admin', department: 'Cyber Security', title: 'Lead Security Administrator' },
+    { id: 'sec-2', name: 'Neo Anderson', email: 'secadmin.neo@cyberdesk.internal', role: 'sec_admin', department: 'Cyber Security', title: 'Threat Intelligence Lead' },
+    { id: 'sec-3', name: 'Trinity Bell', email: 'secadmin.trinity@cyberdesk.internal', role: 'sec_admin', department: 'Cyber Security', title: 'SIEM Incident Handler' },
+    { id: 'sec-4', name: 'Cipher Vance', email: 'secadmin.cipher@cyberdesk.internal', role: 'sec_admin', department: 'Cyber Security', title: 'SOC Forensic Auditor' },
+    { id: 'sec-5', name: 'Morpheus King', email: 'secadmin.morpheus@cyberdesk.internal', role: 'sec_admin', department: 'Cyber Security', title: 'Chief Information Security Analyst' }
+  ],
+  employees_by_dept: {}
+};
+
+/**
+ * Initializes and guarantees a valid enterprise identity in state and localStorage.
+ * Automatically recovers from null, undefined, or corrupted storage keys.
+ */
+function initUserSession() {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('cyberdesk_active_user') : null;
+    if (raw && raw !== 'undefined' && raw !== 'null') {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && parsed.email && parsed.role) {
+        const meta = ROLE_METADATA[parsed.role] || ROLE_METADATA.employee;
+        state.currentUser = {
+          id: parsed.id || 'emp-fin-primary',
+          name: parsed.name || 'Alice Morgan',
+          email: parsed.email,
+          role: parsed.role,
+          department: parsed.department || 'Finance',
+          title: parsed.title || 'Senior Financial Analyst',
+          badge: parsed.badge || meta.badge,
+          badgeColor: parsed.badgeColor || meta.badgeColor
+        };
+        state.currentRole = state.currentUser.role;
+        return state.currentUser;
+      }
+    }
+  } catch (err) {
+    console.warn('[AUTH] Error recovering session from localStorage:', err);
+  }
+
+  // Guaranteed fallback default persona: Alice Morgan (Finance Employee)
+  state.currentUser = { ...DEFAULT_USER };
+  state.currentRole = DEFAULT_USER.role;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('cyberdesk_active_user', JSON.stringify(DEFAULT_USER));
+    }
+  } catch (e) {}
+  return state.currentUser;
+}
+
 const state = {
-  currentUser: DEFAULT_USER,
+  currentUser: { ...DEFAULT_USER },
   currentRole: DEFAULT_USER.role,
   activeTab: 'tickets', // 'tickets', 'create', 'triage', 'secadmin'
-  directory: null, // Populated from /api/auth/directory
+  directory: FALLBACK_DIRECTORY, // Fallback directory pre-populated
   activeLoginTab: 'department_users', // 'department_users', 'leads', 'support', 'secadmin', 'employees'
   loginDeptFilter: 'all',
   tickets: [],
@@ -65,7 +145,7 @@ const state = {
   telemetry: {},
   ticketFilters: {
     search: '',
-    department: 'all',
+    department: 'Finance', // Default to active user's department
     status: 'all',
     priority: 'all',
     category: 'all'
@@ -76,6 +156,23 @@ const state = {
   },
   stagedAttachments: []
 };
+
+// Auto-initialize identity immediately upon script evaluation
+initUserSession();
+
+// Expose core interfaces for browser console diagnostics & automation
+if (typeof window !== 'undefined') {
+  window.state = state;
+  window.DEFAULT_USER = DEFAULT_USER;
+  window.initUserSession = initUserSession;
+  window.selectPersona = selectPersona;
+  window.renderUserBadge = renderUserBadge;
+  window.updateUserDisplay = updateUserDisplay;
+  window.renderTickets = renderTickets;
+  window.renderTriage = renderTriage;
+  window.fetchTickets = fetchTickets;
+  window.loadData = loadData;
+}
 
 // -----------------------------------------------------------------------------
 // Authenticated API Client with RBAC Headers
@@ -92,16 +189,22 @@ async function apiFetch(endpoint, options = {}) {
     }
   }
 
+  // Guaranteed persona headers even if state was corrupted or null
+  const user = (state.currentUser && state.currentUser.email) ? state.currentUser : DEFAULT_USER;
+  const userRole = user.role || 'employee';
+  const userEmail = user.email || 'finance.user@cyberdesk.internal';
+  const userDept = user.department || 'Finance';
+
   const headers = {
-    'x-user-role': state.currentUser.role,
-    'x-user-email': state.currentUser.email,
-    'x-department': state.currentUser.department || 'Finance',
-    'x-user-department': state.currentUser.department || 'Finance',
-    'Authorization': `Bearer ${state.currentUser.email}`,
+    'x-user-role': userRole,
+    'x-user-email': userEmail,
+    'x-department': userDept,
+    'x-user-department': userDept,
+    'Authorization': `Bearer ${userEmail}`,
     ...(options.headers || {})
   };
 
-  if (!headers['Content-Type'] && !(options.body instanceof FormData)) {
+  if (!headers['Content-Type'] && !(typeof FormData !== 'undefined' && options.body instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
   }
 
@@ -124,6 +227,19 @@ async function apiFetch(endpoint, options = {}) {
   } catch (err) {
     showToast(err.message, 'error');
     throw err;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Safe Lucide Icons Initializer
+// -----------------------------------------------------------------------------
+function safeCreateIcons(opts) {
+  if (typeof window !== 'undefined' && window.lucide && typeof window.lucide.createIcons === 'function') {
+    try {
+      window.lucide.createIcons(opts);
+    } catch (e) {
+      // Non-blocking icon rendering
+    }
   }
 }
 
@@ -164,7 +280,7 @@ function showToast(message, type = 'info') {
   }
 
   container.appendChild(toast);
-  if (window.lucide) lucide.createIcons({ root: toast });
+  safeCreateIcons({ root: toast });
 
   setTimeout(() => {
     if (toast.parentElement) {
@@ -192,67 +308,110 @@ async function fetchDirectory() {
 }
 
 async function selectPersona(email) {
+  if (!email) return;
+
+  let user = null;
   try {
     const res = await apiFetch('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email })
     });
 
-    if (res.success && res.data && res.data.user) {
-      const user = res.data.user;
-      const meta = ROLE_METADATA[user.role] || ROLE_METADATA.employee;
-
-      state.currentUser = {
-        ...user,
-        badge: meta.badge,
-        badgeColor: meta.badgeColor
-      };
-      state.currentRole = user.role;
-
-      localStorage.setItem('cyberdesk_active_user', JSON.stringify(state.currentUser));
-
-      // Close login modal
-      const loginModal = document.getElementById('login-modal');
-      if (loginModal) loginModal.classList.add('hidden');
-
-      // Default active tab based on role
-      if (user.role === 'employee') {
-        state.activeTab = 'tickets';
-      } else if (user.role === 'team_lead') {
-        state.activeTab = 'tickets';
-      } else if (user.role === 'it_support' || user.role === 'it_agent') {
-        state.activeTab = 'triage';
-      } else if (user.role === 'sec_admin') {
-        state.activeTab = 'secadmin';
-      }
-
-      updateUserDisplay();
-      renderNavigationTabs();
-      updateDepartmentSelects();
-      await loadData();
-
-      showToast(`Authenticated as ${user.name} (${user.title})`, 'success');
+    if (res && res.success && res.data && res.data.user) {
+      user = res.data.user;
     }
   } catch (err) {
-    console.error('Persona selection failed:', err);
+    console.warn('[AUTH LOGIN] Network login request failed, resolving from directory cache:', err.message);
   }
+
+  // Fallback to local directory cache if API request failed
+  if (!user && state.directory) {
+    const pool = [
+      ...(state.directory.department_users || []),
+      ...(state.directory.team_leads || []),
+      ...(state.directory.it_support || []),
+      ...(state.directory.sec_admin || [])
+    ];
+    if (state.directory.employees_by_dept) {
+      Object.values(state.directory.employees_by_dept).forEach(arr => {
+        if (Array.isArray(arr)) pool.push(...arr);
+      });
+    }
+    user = pool.find(u => (u.email || '').toLowerCase() === email.toLowerCase());
+  }
+
+  if (user) {
+    const meta = ROLE_METADATA[user.role] || ROLE_METADATA.employee;
+
+    state.currentUser = {
+      ...user,
+      badge: meta.badge,
+      badgeColor: meta.badgeColor,
+      department: user.department || 'Finance'
+    };
+    state.currentRole = user.role;
+
+    try {
+      localStorage.setItem('cyberdesk_active_user', JSON.stringify(state.currentUser));
+    } catch (e) {}
+
+    // Close login modal
+    const loginModal = document.getElementById('login-modal');
+    if (loginModal) loginModal.classList.add('hidden');
+
+    // Default active tab & department filter based on role
+    if (user.role === 'employee' || user.role === 'team_lead') {
+      state.activeTab = 'tickets';
+      state.ticketFilters.department = user.department || 'Finance';
+    } else if (user.role === 'it_support' || user.role === 'it_agent') {
+      state.activeTab = 'triage';
+      state.ticketFilters.department = 'all';
+    } else if (user.role === 'sec_admin') {
+      state.activeTab = 'secadmin';
+      state.ticketFilters.department = 'all';
+    }
+
+    updateUserDisplay();
+    renderUserBadge();
+    renderNavigationTabs();
+    updateDepartmentSelects();
+    await loadData();
+
+    showToast(`Authenticated as ${user.name} (${user.title || user.role})`, 'success');
+  } else {
+    showToast(`Could not authenticate identity for ${email}`, 'error');
+  }
+}
+
+/**
+ * Renders and refreshes the user identity badge in header.
+ * Full null-safety protection against missing/undefined credentials.
+ */
+function renderUserBadge() {
+  updateUserDisplay();
 }
 
 function updateUserDisplay() {
   const userDisplay = document.getElementById('current-user-display');
   if (!userDisplay) return;
 
-  const u = state.currentUser;
-  const meta = ROLE_METADATA[u.role] || ROLE_METADATA.employee;
+  const u = (state.currentUser && state.currentUser.email) ? state.currentUser : DEFAULT_USER;
+  const role = u?.role || 'employee';
+  const meta = ROLE_METADATA[role] || ROLE_METADATA.employee;
+  const name = u?.name || 'Alice Morgan';
+  const dept = u?.department || 'Finance';
+  const badge = u?.badge || meta?.badge || 'Employee Portal';
+  const badgeColor = u?.badgeColor || meta?.badgeColor || 'bg-blue-500/10 text-blue-400 border-blue-500/20';
+  const shortBadge = (typeof badge === 'string' && badge.trim()) ? badge.split(' ')[0] : 'User';
 
   userDisplay.innerHTML = `
     <div class="hidden sm:block text-right min-w-0">
-      <div class="text-xs font-bold text-slate-100 truncate max-w-[140px] md:max-w-none">${CyberSecurity.sanitizeHTML(u.name)}</div>
-      <div class="text-[10px] text-slate-400 font-mono truncate max-w-[140px] md:max-w-none">${CyberSecurity.sanitizeHTML(u.department)}</div>
+      <div class="text-xs font-bold text-slate-100 truncate max-w-[140px] md:max-w-none">${CyberSecurity.sanitizeHTML(name)}</div>
+      <div class="text-[10px] text-slate-400 font-mono truncate max-w-[140px] md:max-w-none">${CyberSecurity.sanitizeHTML(dept)}</div>
     </div>
-    <span class="px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] font-bold rounded-lg border font-mono shrink-0 ${meta.badgeColor}">
-      <span class="sm:hidden">${meta.badge.split(' ')[0]}</span>
-      <span class="hidden sm:inline">${meta.badge}</span>
+    <span class="user-role-badge px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] font-bold rounded-lg border font-mono shrink-0 ${badgeColor}">
+      <span class="sm:hidden">${CyberSecurity.sanitizeHTML(shortBadge)}</span>
+      <span class="hidden sm:inline">${CyberSecurity.sanitizeHTML(badge)}</span>
     </span>
   `;
 }
@@ -337,7 +496,7 @@ function renderNavigationTabs() {
     btn.addEventListener('click', () => setTab(btn.dataset.tab));
   });
 
-  if (window.lucide) lucide.createIcons({ root: container });
+  safeCreateIcons({ root: container });
 
   renderCurrentTab();
 }
@@ -395,11 +554,11 @@ function renderLoginPersonas() {
   }
 
   grid.innerHTML = usersToDisplay.map(user => {
-    const isSelected = state.currentUser.email === user.email;
+    const isSelected = (state.currentUser?.email || '').toLowerCase() === (user.email || '').toLowerCase();
     const meta = ROLE_METADATA[user.role] || ROLE_METADATA.employee;
 
     return `
-      <div data-persona-email="${user.email}" class="persona-card p-3 rounded-xl border cursor-pointer transition flex flex-col justify-between ${
+      <div data-persona-email="${user.email}" data-email="${user.email}" class="persona-card persona-btn p-3 rounded-xl border cursor-pointer transition flex flex-col justify-between ${
         isSelected
           ? 'bg-blue-600/15 border-blue-500 shadow-md shadow-blue-500/10'
           : 'bg-slate-900 hover:bg-slate-800/80 border-slate-800 hover:border-slate-700'
@@ -439,20 +598,29 @@ async function loadData() {
 async function fetchTickets() {
   try {
     const params = new URLSearchParams();
-    if (state.ticketFilters.status !== 'all') params.append('status', state.ticketFilters.status);
-    if (state.ticketFilters.priority !== 'all') params.append('priority', state.ticketFilters.priority);
-    if (state.ticketFilters.category !== 'all') params.append('category', state.ticketFilters.category);
-    if (state.ticketFilters.search) params.append('search', state.ticketFilters.search);
-
-    // Pass department query if scoped or filtered
-    if (state.ticketFilters.department && state.ticketFilters.department !== 'all') {
-      params.append('department', state.ticketFilters.department);
+    if (state.ticketFilters.status && state.ticketFilters.status !== 'all') {
+      params.append('status', state.ticketFilters.status);
+    }
+    if (state.ticketFilters.priority && state.ticketFilters.priority !== 'all') {
+      params.append('priority', state.ticketFilters.priority);
+    }
+    if (state.ticketFilters.category && state.ticketFilters.category !== 'all') {
+      params.append('category', state.ticketFilters.category);
+    }
+    if (state.ticketFilters.search) {
+      params.append('search', state.ticketFilters.search);
     }
 
+    // Unconditionally append active department parameter
+    const activeDept = (state.currentRole === 'employee' || state.currentRole === 'team_lead')
+      ? (state.currentUser?.department || 'Finance')
+      : (state.ticketFilters.department || state.currentUser?.department || 'all');
+    params.append('department', activeDept);
+
     const res = await apiFetch(`/api/tickets?${params.toString()}`);
-    state.tickets = res.data || [];
+    state.tickets = Array.isArray(res.data) ? res.data : [];
     renderTickets();
-    if (state.activeTab === 'triage') renderTriage();
+    renderTriage();
   } catch (err) {
     console.error('Failed to fetch tickets:', err);
   }
@@ -520,7 +688,7 @@ function renderCurrentTab() {
     renderAuditLogs();
   }
 
-  if (window.lucide) lucide.createIcons();
+  safeCreateIcons();
 }
 
 function getPriorityBadge(priority) {
@@ -565,71 +733,91 @@ function renderTickets() {
   const countEl = document.getElementById('tickets-count');
   if (!listEl) return;
 
-  countEl.innerText = `${state.tickets.length} Ticket${state.tickets.length === 1 ? '' : 's'}`;
+  const tickets = Array.isArray(state.tickets) ? state.tickets : [];
+  if (countEl) {
+    countEl.innerText = `${tickets.length} Ticket${tickets.length === 1 ? '' : 's'}`;
+  }
 
-  if (state.tickets.length === 0) {
+  if (tickets.length === 0) {
+    const isEmployee = (state.currentRole || (state.currentUser && state.currentUser.role)) === 'employee';
     listEl.innerHTML = `
       <div class="col-span-full py-16 text-center cyber-card rounded-2xl">
         <i data-lucide="inbox" class="w-12 h-12 text-slate-600 mx-auto mb-3"></i>
         <h4 class="text-base font-semibold text-slate-300">No Tickets Found</h4>
         <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-          ${state.currentRole === 'employee' ? 'You have no tickets matching this criteria. Click "New Incident / Request" to submit one.' : 'No tickets match the active search and filter constraints.'}
+          ${isEmployee ? 'You have no tickets matching this criteria. Click "New Incident / Request" to submit one.' : 'No tickets match the active search and filter constraints.'}
         </p>
       </div>
     `;
-    if (window.lucide) lucide.createIcons({ root: listEl });
+    safeCreateIcons({ root: listEl });
     return;
   }
 
-  listEl.innerHTML = state.tickets.map(ticket => `
-    <div data-ticket-id="${ticket.id}" class="ticket-card-item cyber-card p-5 rounded-2xl cursor-pointer hover:border-blue-500/50 flex flex-col justify-between group">
-      <div>
-        <div class="flex items-center justify-between gap-2 mb-2">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-xs font-mono font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticket.ticket_number)}</span>
-            ${getDepartmentPill(ticket.department)}
-          </div>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            ${getPriorityBadge(ticket.priority)}
-            ${getStatusBadge(ticket.status)}
-          </div>
-        </div>
-        <h3 class="text-sm font-bold text-slate-100 group-hover:text-blue-400 transition mb-1.5 line-clamp-1">
-          ${CyberSecurity.sanitizeHTML(ticket.title)}
-        </h3>
-        <p class="text-xs text-slate-400 line-clamp-2 mb-3">
-          ${CyberSecurity.sanitizeHTML(ticket.description)}
-        </p>
-      </div>
+  listEl.innerHTML = tickets.map(ticket => {
+    if (!ticket) return '';
+    const ticketId = ticket.id || '';
+    const ticketNum = ticket.ticket_number || ticket.id || 'CD-000';
+    const dept = ticket.department || 'Finance';
+    const priority = ticket.priority || 'medium';
+    const status = ticket.status || 'open';
+    const title = ticket.title || 'Untitled Ticket';
+    const desc = ticket.description || 'No description provided.';
+    const ip = ticket.ip_address || '10.20.10.x';
+    const vlan = ticket.vlan || ticket.subnet || '';
+    const assetTag = ticket.asset_tag || 'N/A';
+    const category = ticket.category || 'General';
+    const notesCount = ticket.notes_count || (Array.isArray(ticket.notes) ? ticket.notes.length : 0);
 
-      <div>
-        <!-- Network IP & Subnet Telemetry Tag -->
-        <div class="flex items-center justify-between text-[10px] font-mono mb-2.5 pb-2 border-b border-slate-800/60">
-          <span class="flex items-center gap-1 text-cyan-400 bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-800/50">
-            <i data-lucide="network" class="w-3 h-3 text-cyan-400"></i> ${CyberSecurity.sanitizeHTML(ticket.ip_address || '10.20.10.x')}
-          </span>
-          <span class="text-slate-400 truncate max-w-[150px]" title="${CyberSecurity.sanitizeHTML(ticket.vlan || ticket.subnet || '')}">
-            ${CyberSecurity.sanitizeHTML(ticket.vlan || ticket.subnet || '')}
-          </span>
+    return `
+      <div data-ticket-id="${CyberSecurity.sanitizeHTML(ticketId)}" class="ticket-card-item cyber-card p-5 rounded-2xl cursor-pointer hover:border-blue-500/50 flex flex-col justify-between group">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-xs font-mono font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticketNum)}</span>
+              ${getDepartmentPill(dept)}
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${getPriorityBadge(priority)}
+              ${getStatusBadge(status)}
+            </div>
+          </div>
+          <h3 class="text-sm font-bold text-slate-100 group-hover:text-blue-400 transition mb-1.5 line-clamp-1">
+            ${CyberSecurity.sanitizeHTML(title)}
+          </h3>
+          <p class="text-xs text-slate-400 line-clamp-2 mb-3">
+            ${CyberSecurity.sanitizeHTML(desc)}
+          </p>
         </div>
 
-        <div class="flex items-center justify-between text-[11px] text-slate-400">
-          <div class="flex items-center gap-2">
-            <span class="font-mono bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-slate-300">
-              ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}
+        <div>
+          <!-- Network IP & Subnet Telemetry Tag -->
+          <div class="flex items-center justify-between text-[10px] font-mono mb-2.5 pb-2 border-b border-slate-800/60">
+            <span class="flex items-center gap-1 text-cyan-400 bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-800/50">
+              <i data-lucide="network" class="w-3 h-3 text-cyan-400"></i> ${CyberSecurity.sanitizeHTML(ip)}
             </span>
-            <span class="text-slate-500">${CyberSecurity.sanitizeHTML(ticket.category)}</span>
+            <span class="text-slate-400 truncate max-w-[150px]" title="${CyberSecurity.sanitizeHTML(vlan)}">
+              ${CyberSecurity.sanitizeHTML(vlan)}
+            </span>
           </div>
-          <div class="flex items-center gap-1 text-slate-400 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 font-mono text-[10px]">
-            <i data-lucide="message-square" class="w-3 h-3 text-blue-400"></i>
-            <span>${ticket.notes_count || 0}</span>
+
+          <div class="flex items-center justify-between text-[11px] text-slate-400">
+            <div class="flex items-center gap-2">
+              <span class="font-mono bg-slate-900 px-2 py-0.5 rounded border border-slate-800 text-slate-300">
+                ${CyberSecurity.sanitizeHTML(assetTag)}
+              </span>
+              <span class="text-slate-500">${CyberSecurity.sanitizeHTML(category)}</span>
+            </div>
+            <div class="flex items-center gap-1 text-slate-400 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 font-mono text-[10px]">
+              <i data-lucide="message-square" class="w-3 h-3 text-blue-400"></i>
+              <span>${notesCount}</span>
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  `).join('');
+    `;
+  }).join('');
 
-  if (window.lucide) lucide.createIcons({ root: listEl });
+  safeCreateIcons({ root: listEl });
 }
 
 // -----------------------------------------------------------------------------
@@ -646,7 +834,9 @@ function renderTriage() {
   const userRole = state.currentRole;
   const userDept = state.currentUser.department;
 
-  if (state.tickets.length === 0) {
+  const validTickets = (Array.isArray(state.tickets) ? state.tickets : []).filter(Boolean);
+
+  if (validTickets.length === 0) {
     if (tableBody) {
       tableBody.innerHTML = `
         <tr>
@@ -667,50 +857,60 @@ function renderTriage() {
   }
 
   if (tableBody) {
-    tableBody.innerHTML = state.tickets.map(ticket => {
+    tableBody.innerHTML = validTickets.map(ticket => {
+      const ticketId = ticket.id || '';
+      const ticketDept = ticket.department || 'Finance';
+      const ticketNum = ticket.ticket_number || ticket.id || 'CD-000';
+      const ticketTitle = ticket.title || 'Untitled';
+      const ticketCreatedBy = ticket.created_by || 'Unknown';
+      const ticketAsset = ticket.asset_tag || 'N/A';
+      const ticketIP = ticket.ip_address || '10.20.10.x';
+      const ticketPriority = ticket.priority || 'medium';
+      const ticketStatus = ticket.status || 'open';
+
       const canTransition = (
         userRole === 'it_support' ||
         userRole === 'it_agent' ||
         userRole === 'sec_admin' ||
-        (userRole === 'team_lead' && (ticket.department || '').toLowerCase() === (userDept || '').toLowerCase())
+        (userRole === 'team_lead' && (ticketDept || '').toLowerCase() === (userDept || '').toLowerCase())
       );
 
       return `
-        <tr data-ticket-id="${ticket.id}" class="triage-row hover:bg-slate-800/40 border-b border-slate-800/50 transition cursor-pointer">
+        <tr data-ticket-id="${ticketId}" class="triage-row hover:bg-slate-800/40 border-b border-slate-800/50 transition cursor-pointer">
           <td class="py-3 px-4 text-xs font-mono font-bold text-blue-400 whitespace-nowrap">
-            ${CyberSecurity.sanitizeHTML(ticket.ticket_number)}
+            ${CyberSecurity.sanitizeHTML(ticketNum)}
           </td>
           <td class="py-3 px-4">
-            <div class="text-xs font-semibold text-slate-200 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.title)}</div>
-            <div class="text-[11px] text-slate-500 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.created_by)}</div>
+            <div class="text-xs font-semibold text-slate-200 line-clamp-1">${CyberSecurity.sanitizeHTML(ticketTitle)}</div>
+            <div class="text-[11px] text-slate-500 line-clamp-1">${CyberSecurity.sanitizeHTML(ticketCreatedBy)}</div>
           </td>
           <td class="py-3 px-4 whitespace-nowrap">
-            ${getDepartmentPill(ticket.department)}
+            ${getDepartmentPill(ticketDept)}
           </td>
           <td class="py-3 px-4 whitespace-nowrap">
-            <div class="font-mono text-xs text-cyan-300">${CyberSecurity.sanitizeHTML(ticket.asset_tag)}</div>
+            <div class="font-mono text-xs text-cyan-300">${CyberSecurity.sanitizeHTML(ticketAsset)}</div>
             <div class="font-mono text-[10px] text-cyan-400/80 flex items-center gap-1">
-              <i data-lucide="network" class="w-2.5 h-2.5"></i> ${CyberSecurity.sanitizeHTML(ticket.ip_address)}
+              <i data-lucide="network" class="w-2.5 h-2.5"></i> ${CyberSecurity.sanitizeHTML(ticketIP)}
             </div>
           </td>
           <td class="py-3 px-4 whitespace-nowrap">
-            ${getPriorityBadge(ticket.priority)}
+            ${getPriorityBadge(ticketPriority)}
           </td>
           <td class="py-3 px-4 whitespace-nowrap">
             ${canTransition ? `
-              <select data-ticket-id="${ticket.id}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-blue-500 font-mono">
-                <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
-                <option value="in_progress" ${ticket.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
-                <option value="waiting" ${ticket.status === 'waiting' ? 'selected' : ''}>Waiting</option>
-                <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Resolved</option>
-                <option value="closed" ${ticket.status === 'closed' ? 'selected' : ''}>Closed</option>
+              <select data-ticket-id="${ticketId}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2.5 py-1 text-slate-200 focus:outline-none focus:border-blue-500 font-mono">
+                <option value="open" ${ticketStatus === 'open' ? 'selected' : ''}>Open</option>
+                <option value="in_progress" ${ticketStatus === 'in_progress' ? 'selected' : ''}>In Progress</option>
+                <option value="waiting" ${ticketStatus === 'waiting' ? 'selected' : ''}>Waiting</option>
+                <option value="resolved" ${ticketStatus === 'resolved' ? 'selected' : ''}>Resolved</option>
+                <option value="closed" ${ticketStatus === 'closed' ? 'selected' : ''}>Closed</option>
               </select>
             ` : `
-              ${getStatusBadge(ticket.status)}
+              ${getStatusBadge(ticketStatus)}
             `}
           </td>
           <td class="py-3 px-4 text-right whitespace-nowrap">
-            <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg border border-slate-700 transition font-semibold">
+            <button type="button" data-ticket-id="${ticketId}" class="triage-inspect-btn px-2.5 py-1 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg border border-slate-700 transition font-semibold">
               Inspect & Reply
             </button>
           </td>
@@ -720,55 +920,68 @@ function renderTriage() {
   }
 
   if (mobileCards) {
-    mobileCards.innerHTML = state.tickets.map(ticket => {
+    mobileCards.innerHTML = validTickets.map(ticket => {
+      const ticketId = ticket.id || '';
+      const ticketDept = ticket.department || 'Finance';
+      const ticketNum = ticket.ticket_number || ticket.id || 'CD-000';
+      const ticketTitle = ticket.title || 'Untitled';
+      const ticketDesc = ticket.description || '';
+      const ticketCreatedBy = ticket.created_by || 'Unknown';
+      const ticketAsset = ticket.asset_tag || 'N/A';
+      const ticketIP = ticket.ip_address || '10.20.10.x';
+      const ticketNet = ticket.vlan || ticket.subnet || '';
+      const ticketPriority = ticket.priority || 'medium';
+      const ticketStatus = ticket.status || 'open';
+      const ticketNotesCount = ticket.notes_count || (Array.isArray(ticket.notes) ? ticket.notes.length : 0);
+
       const canTransition = (
         userRole === 'it_support' ||
         userRole === 'it_agent' ||
         userRole === 'sec_admin' ||
-        (userRole === 'team_lead' && (ticket.department || '').toLowerCase() === (userDept || '').toLowerCase())
+        (userRole === 'team_lead' && (ticketDept || '').toLowerCase() === (userDept || '').toLowerCase())
       );
 
       return `
-        <div data-ticket-id="${ticket.id}" class="triage-card-mobile cyber-card p-4 rounded-2xl space-y-3 cursor-pointer hover:border-blue-500/50 transition">
+        <div data-ticket-id="${ticketId}" class="triage-card-mobile cyber-card p-4 rounded-2xl space-y-3 cursor-pointer hover:border-blue-500/50 transition">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-mono font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticket.ticket_number)}</span>
+            <span class="text-xs font-mono font-bold text-blue-400">${CyberSecurity.sanitizeHTML(ticketNum)}</span>
             <div class="flex items-center gap-1.5 flex-wrap">
-              ${getDepartmentPill(ticket.department)}
-              ${getPriorityBadge(ticket.priority)}
+              ${getDepartmentPill(ticketDept)}
+              ${getPriorityBadge(ticketPriority)}
             </div>
           </div>
 
           <div>
-            <h4 class="text-sm font-bold text-slate-200 line-clamp-1">${CyberSecurity.sanitizeHTML(ticket.title)}</h4>
-            <p class="text-xs text-slate-400 mt-1 line-clamp-2">${CyberSecurity.sanitizeHTML(ticket.description)}</p>
+            <h4 class="text-sm font-bold text-slate-200 line-clamp-1">${CyberSecurity.sanitizeHTML(ticketTitle)}</h4>
+            <p class="text-xs text-slate-400 mt-1 line-clamp-2">${CyberSecurity.sanitizeHTML(ticketDesc)}</p>
             <div class="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-slate-800/60 text-[10px] font-mono">
               <span class="text-cyan-400 bg-cyan-950/40 px-1.5 py-0.5 rounded border border-cyan-800/50 flex items-center gap-1">
-                <i data-lucide="network" class="w-3 h-3 text-cyan-400"></i> ${CyberSecurity.sanitizeHTML(ticket.ip_address)}
+                <i data-lucide="network" class="w-3 h-3 text-cyan-400"></i> ${CyberSecurity.sanitizeHTML(ticketIP)}
               </span>
-              <span class="text-slate-400 truncate max-w-[140px]">${CyberSecurity.sanitizeHTML(ticket.vlan || ticket.subnet)}</span>
+              <span class="text-slate-400 truncate max-w-[140px]">${CyberSecurity.sanitizeHTML(ticketNet)}</span>
             </div>
-            <div class="text-[10px] text-slate-500 mt-1 font-mono truncate">By: ${CyberSecurity.sanitizeHTML(ticket.created_by)} • Asset: ${CyberSecurity.sanitizeHTML(ticket.asset_tag)}</div>
+            <div class="text-[10px] text-slate-500 mt-1 font-mono truncate">By: ${CyberSecurity.sanitizeHTML(ticketCreatedBy)} • Asset: ${CyberSecurity.sanitizeHTML(ticketAsset)}</div>
           </div>
 
           <div class="pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-2">
             <div>
               ${canTransition ? `
-                <select data-ticket-id="${ticket.id}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2 py-1 text-slate-200 focus:outline-none focus:border-blue-500 font-mono">
-                  <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
-                  <option value="in_progress" ${ticket.status === 'in_progress' ? 'selected' : ''}>In Progress</option>
-                  <option value="waiting" ${ticket.status === 'waiting' ? 'selected' : ''}>Waiting</option>
-                  <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Resolved</option>
-                  <option value="closed" ${ticket.status === 'closed' ? 'selected' : ''}>Closed</option>
+                <select data-ticket-id="${ticketId}" class="triage-status-select bg-slate-900 border border-slate-700 text-xs rounded-lg px-2 py-1 text-slate-200 focus:outline-none focus:border-blue-500 font-mono">
+                  <option value="open" ${ticketStatus === 'open' ? 'selected' : ''}>Open</option>
+                  <option value="in_progress" ${ticketStatus === 'in_progress' ? 'selected' : ''}>In Progress</option>
+                  <option value="waiting" ${ticketStatus === 'waiting' ? 'selected' : ''}>Waiting</option>
+                  <option value="resolved" ${ticketStatus === 'resolved' ? 'selected' : ''}>Resolved</option>
+                  <option value="closed" ${ticketStatus === 'closed' ? 'selected' : ''}>Closed</option>
                 </select>
               ` : `
-                ${getStatusBadge(ticket.status)}
+                ${getStatusBadge(ticketStatus)}
               `}
             </div>
             <div class="flex items-center gap-2">
               <span class="text-[10px] font-mono text-slate-400 flex items-center gap-1">
-                <i data-lucide="message-square" class="w-3 h-3 text-blue-400"></i> ${ticket.notes_count || 0}
+                <i data-lucide="message-square" class="w-3 h-3 text-blue-400"></i> ${ticketNotesCount}
               </span>
-              <button type="button" data-ticket-id="${ticket.id}" class="triage-inspect-btn px-3 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 font-semibold rounded-lg border border-slate-700 transition">
+              <button type="button" data-ticket-id="${ticketId}" class="triage-inspect-btn px-3 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 font-semibold rounded-lg border border-slate-700 transition">
                 Inspect & Reply
               </button>
             </div>
@@ -778,7 +991,7 @@ function renderTriage() {
     }).join('');
   }
 
-  if (window.lucide) lucide.createIcons();
+  safeCreateIcons();
 }
 
 // -----------------------------------------------------------------------------
@@ -806,7 +1019,7 @@ function renderTelemetry() {
     </div>
   `).join('');
 
-  if (window.lucide) lucide.createIcons({ root: container });
+  safeCreateIcons({ root: container });
 }
 
 function renderAuditLogs() {
@@ -1014,13 +1227,12 @@ function openAuditDetailModal(auditId) {
   }
 
   modal.classList.remove('hidden');
-  if (window.lucide) lucide.createIcons({ root: content });
+  safeCreateIcons({ root: content });
 }
 
 function closeAuditDetailModal() {
   const modal = document.getElementById('audit-modal');
   if (modal) modal.classList.add('hidden');
-}
 }
 
 // -----------------------------------------------------------------------------
@@ -1239,7 +1451,7 @@ async function openTicketDetailModal(ticketId) {
     });
 
     modal.classList.remove('hidden');
-    if (window.lucide) lucide.createIcons({ root: modalContent });
+    safeCreateIcons({ root: modalContent });
   } catch (err) {
     console.error('Error loading ticket detail:', err);
   }
@@ -1328,7 +1540,7 @@ function setupCreationForm() {
           </span>
         `;
       }
-      if (window.lucide) lucide.createIcons({ root: assetFeedback });
+  safeCreateIcons({ root: assetFeedback });
     });
   }
 
@@ -1427,7 +1639,7 @@ function renderStagedAttachments() {
     </div>
   `).join('');
 
-  if (window.lucide) lucide.createIcons({ root: container });
+  safeCreateIcons({ root: container });
 }
 
 function removeStagedAttachment(index) {
@@ -1540,22 +1752,12 @@ function testXSSSanitizer() {
 // Event Listener Initialization (Zero Inline Handler Architecture)
 // -----------------------------------------------------------------------------
 document.addEventListener('DOMContentLoaded', async () => {
-  // Check persisted user session in localStorage
-  const savedUserJson = localStorage.getItem('cyberdesk_active_user');
-  if (savedUserJson) {
-    try {
-      const savedUser = JSON.parse(savedUserJson);
-      if (savedUser && savedUser.email && savedUser.role) {
-        state.currentUser = savedUser;
-        state.currentRole = savedUser.role;
-      }
-    } catch (e) {
-      console.warn('Failed to parse persisted user session.');
-    }
-  }
+  // Guaranteed initialization of fallback persona in state and localStorage
+  initUserSession();
 
   setupCreationForm();
   updateUserDisplay();
+  renderUserBadge();
   renderNavigationTabs();
   updateDepartmentSelects();
 
@@ -1598,16 +1800,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  // Persona Selection Event Delegation
-  const personasGrid = document.getElementById('login-personas-grid');
-  if (personasGrid) {
-    personasGrid.addEventListener('click', (e) => {
-      const card = e.target.closest('.persona-card');
-      if (card && card.dataset.personaEmail) {
-        selectPersona(card.dataset.personaEmail);
+  // Universal Persona Selection Event Delegation (.persona-btn & .persona-card)
+  document.addEventListener('click', (e) => {
+    const personaTarget = e.target.closest('.persona-card, .persona-btn[data-persona-email], [data-persona-email]');
+    if (personaTarget) {
+      const email = personaTarget.dataset.personaEmail || personaTarget.getAttribute('data-persona-email') || personaTarget.dataset.email;
+      if (email) {
+        selectPersona(email);
       }
-    });
-  }
+    }
+  });
 
   // Tickets Create CTA Button
   const createCta = document.getElementById('tickets-create-cta-btn');
@@ -1818,5 +2020,5 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  if (window.lucide) lucide.createIcons();
+  safeCreateIcons();
 });
